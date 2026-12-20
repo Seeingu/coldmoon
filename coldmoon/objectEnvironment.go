@@ -33,19 +33,26 @@ func (o *ObjectEnvironment) InitializeBinding(name string, value Value) {
 	o.SetMutableBinding(o.BindingObject.Agent(), name, value, false)
 }
 
-// 9.1.1.2.5
-func (o *ObjectEnvironment) SetMutableBinding(agent *Agent, name string, value Value, strict bool) {
+func (o *ObjectEnvironment) setMutableBindingCompletion(agent *Agent, name string, value Value, strict bool) (co CompletionValue) {
 	bindingObject := o.BindingObject
 	stillExists := bindingObject.HasProperty(NewStringPropertyKey(name))
 	if !stillExists && strict {
-		panic(agent.ThrowException(ReferenceError, "ReferenceError: assignment to undeclared binding"))
+		return co.ThrowError(agent, ReferenceError, "ReferenceError: assignment to undeclared binding")
 	}
 
 	throw := setThrowTypeIgnore
 	if strict {
 		throw = setThrowTypeThrow
 	}
-	bindingObject.Set(NewStringPropertyKey(name), value, throw)
+	return bindingObject.Set(NewStringPropertyKey(name), value, throw)
+}
+
+// 9.1.1.2.5
+func (o *ObjectEnvironment) SetMutableBinding(agent *Agent, name string, value Value, strict bool) {
+	co := o.setMutableBindingCompletion(agent, name, value, strict)
+	if co.IsAbrupt() {
+		panic(co.Error())
+	}
 }
 
 // 9.1.1.2.6

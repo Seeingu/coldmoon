@@ -175,9 +175,22 @@ func (r *ReferenceRecord) PutValue(agent *Agent, value Value) (co CompletionValu
 		if !binding.Mutable {
 			return co.ThrowTypeError(agent, "Assignment to constant variable")
 		}
+	} else if objEnv, ok := objectBindingEnvironment(env); ok {
+		return objEnv.setMutableBindingCompletion(agent, referencedName, value, r.Strict)
 	}
 	env.SetMutableBinding(agent, referencedName, value, r.Strict)
 	return
+}
+
+func objectBindingEnvironment(environment EnvironmentRecord) (*ObjectEnvironment, bool) {
+	switch environment := environment.(type) {
+	case *ObjectEnvironment:
+		return environment, true
+	case *GlobalEnvironment:
+		return environment.ObjectRecord, true
+	default:
+		return nil, false
+	}
 }
 
 func declarativeBinding(environment EnvironmentRecord, name string) (*Binding, bool) {
