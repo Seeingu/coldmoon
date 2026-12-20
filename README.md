@@ -16,10 +16,10 @@ Install the current module directly with Go:
 go install github.com/Seeingu/coldmoon@latest
 ```
 
-To build from a checkout, clone the repository with its Test262 submodule:
+To build from a checkout:
 
 ```bash
-git clone --recurse-submodules https://github.com/Seeingu/coldmoon.git
+git clone https://github.com/Seeingu/coldmoon.git
 cd coldmoon
 make build
 ```
@@ -27,7 +27,7 @@ make build
 The executable is written to `bin/coldmoon` (`bin/coldmoon.exe` when Go's
 `GOEXE` is `.exe`). `make build-all` remains an alias for `make build`.
 
-Run the bounded test suite, race checks, and the CLI smoke test with:
+Run the test suite, race checks, and the CLI smoke test with:
 
 ```bash
 make test
@@ -35,13 +35,7 @@ make race
 make cli-smoke
 ```
 
-The regular and race test commands are bounded and skip the full Test262
-coverage scan. CI runs both before the CLI smoke test. Run the compatibility
-suite explicitly with:
-
-```bash
-make test262
-```
+CI runs both `make test` and `make race` before the CLI smoke test.
 
 ## Embedding
 

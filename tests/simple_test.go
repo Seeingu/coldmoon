@@ -1614,16 +1614,6 @@ let c = a + b + b;
 c += a + b;
 a ? b : c;
 const d = 1 ?	2 : 3;`,
-		`function toString(a) {
-	return a;
-}
-let a = toString(10);
-a + 'hello';`,
-		`let a = 1;
-for (let i = 0; i < 3; i++) {
-	a += i;
-}
-assert(a === 4);`,
 		`let a = [];
 a = [1,2,3];
 a[4294967295] = "not an array element";

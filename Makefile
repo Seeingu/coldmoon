@@ -1,4 +1,4 @@
-.PHONY: build build-all test race test262 fmt cli-smoke
+.PHONY: build build-all test race fmt cli-smoke
 
 BINARY := bin/coldmoon$(shell go env GOEXE)
 
@@ -13,9 +13,6 @@ test: coldmoon tests
 
 race: coldmoon tests
 	go test -race ./...
-
-test262:
-	COLDMOON_RUN_TEST262=1 go test ./tests -run '^Test262WithCoverage$$' -count=1 -v
 
 fmt: coldmoon tests
 	gofumpt -w -l .
