@@ -93,6 +93,11 @@ func (a *Agent) resumeExecutionContext(context *ExecutionContext) {
 	Assert(context != nil)
 	a.executionContextMu.Lock()
 	defer a.executionContextMu.Unlock()
+	if context.awaitCh != nil && a.isAwaitContinuationReady(context) {
+		for a.runningPromiseJobs > 0 {
+			a.executionContextReady.Wait()
+		}
+	}
 	if context.moduleAsync {
 		for !a.moduleResumeParentReady(context) {
 			a.executionContextReady.Wait()
@@ -216,6 +221,26 @@ func (a *Agent) abortAsyncContinuations() {
 	}
 }
 
+func (a *Agent) beginPromiseJob() {
+	a.executionContextMu.Lock()
+	a.runningPromiseJobs++
+	a.executionContextMu.Unlock()
+}
+
+func (a *Agent) endPromiseJob() {
+	a.executionContextMu.Lock()
+	Assert(a.runningPromiseJobs > 0)
+	a.runningPromiseJobs--
+	a.executionContextReady.Broadcast()
+	a.executionContextMu.Unlock()
+}
+
+func (a *Agent) isAwaitContinuationReady(context *ExecutionContext) bool {
+	return context.Result.value != nil ||
+		context.Result.err != nil ||
+		context.Result.t != CompletionTypeNormal
+}
+
 // waitForAsyncContinuations keeps a promise job sequenced with every async
 // continuation it released, through that continuation's next suspension or
 // terminal completion. This prevents later jobs from observing intermediate
@@ -224,10 +249,7 @@ func (a *Agent) waitForAsyncContinuations() {
 	a.executionContextMu.Lock()
 	waits := make([]chan struct{}, 0)
 	for context := range a.asyncContinuationContexts {
-		resultReady := context.Result.value != nil ||
-			context.Result.err != nil ||
-			context.Result.t != CompletionTypeNormal
-		if resultReady && context.asyncContinuationDone != nil {
+		if a.isAwaitContinuationReady(context) && context.asyncContinuationDone != nil {
 			waits = append(waits, context.asyncContinuationDone)
 		}
 	}

@@ -57,7 +57,6 @@ func AsyncBlockStart(agent *Agent, promiseCapability *PromiseCapability, asyncFu
 
 	closure := func() {
 		result := asyncFunction.EvaluateBody()
-		agent.suspendExecutionContext(asyncContext)
 
 		if !result.IsAbrupt() && result.t == CompletionTypeNormal {
 			ReturnAssertNormal(
@@ -75,6 +74,7 @@ func AsyncBlockStart(agent *Agent, promiseCapability *PromiseCapability, asyncFu
 					UndefinedValue, []Value{result.Error()}),
 			)
 		}
+		agent.suspendExecutionContext(asyncContext)
 	}
 
 	agent.resumeExecutionContext(asyncContext)

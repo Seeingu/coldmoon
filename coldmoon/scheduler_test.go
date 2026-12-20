@@ -2,6 +2,7 @@ package coldmoon
 
 import (
 	"reflect"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -223,5 +224,58 @@ func TestAbortAsyncContinuationsReleasesWaiters(t *testing.T) {
 	}
 	if context.Result.t != CompletionTypeThrow {
 		t.Fatalf("Result type = %v, want throw", context.Result.t)
+	}
+}
+
+// TestResumeExecutionContextWaitsForPromiseJobUnwind verifies that an
+// await-resumed continuation cannot push onto the Agent execution context stack
+// until the promise job that woke it has popped its own call frames.
+func TestResumeExecutionContextWaitsForPromiseJobUnwind(t *testing.T) {
+	agent, _ := newSchedulerTestAgent(t)
+	realm := agent.CurrentRealm()
+
+	asyncContext := &ExecutionContext{
+		Realm:   realm,
+		awaitCh: make(chan struct{}),
+	}
+	agent.resumeExecutionContext(asyncContext)
+	agent.suspendExecutionContext(asyncContext)
+
+	resumed := make(chan struct{})
+	agent.Scheduler.StartTask(func() {
+		defer agent.releaseAsyncContinuationContext(asyncContext)
+		agent.Scheduler.SuspendAwait()
+		<-asyncContext.awaitCh
+		agent.Scheduler.ResumeAwait()
+		agent.resumeExecutionContext(asyncContext)
+		close(resumed)
+		agent.suspendExecutionContext(asyncContext)
+	})
+
+	agent.Scheduler.EnqueuePromiseJob(&Job{Fun: func(any) Value {
+		nestedScope := agent.enterExecutionContext(&ExecutionContext{
+			Realm: realm,
+			ch:    make(chan struct{}),
+		})
+		asyncContext.Result = UndefinedValue.ToCompletion()
+		asyncContext.awaitCh <- struct{}{}
+		for range 8 {
+			runtime.Gosched()
+		}
+		select {
+		case <-resumed:
+			t.Error("await continuation resumed before promise job unwound its execution context")
+		default:
+		}
+		nestedScope.Leave()
+		return UndefinedValue
+	}}, realm)
+
+	agent.Scheduler.RunUntilIdle()
+
+	select {
+	case <-resumed:
+	default:
+		t.Fatal("await continuation did not resume after promise job unwound")
 	}
 }

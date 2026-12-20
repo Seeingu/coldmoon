@@ -272,6 +272,9 @@ func (s *Scheduler) runJob(job *QueuedPromiseJob) (failure Value) {
 		panic(recovered)
 	}()
 	func() {
+		s.agent.beginPromiseJob()
+		defer s.agent.endPromiseJob()
+
 		var hostScope *ExecutionContextScope
 		if !s.agent.hasExecutionContext() {
 			Assert(job.realm != nil)

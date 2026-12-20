@@ -18,6 +18,7 @@ type Agent struct {
 	ExecutionContextStack      pkg.Stack[*ExecutionContext]
 	executionContextMu         sync.Mutex
 	executionContextReady      *sync.Cond
+	runningPromiseJobs         int
 	asyncContinuationContexts  map[*ExecutionContext]struct{}
 	ExecutionContextMap        map[uint64]*ExecutionContext
 	HostHooks                  *HostHooks

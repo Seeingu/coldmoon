@@ -331,9 +331,9 @@ func AsyncGeneratorStart(
 	genContext.awaitCh = make(chan struct{})
 
 	closure := func() {
+		defer agent.releaseAsyncContinuationContext(genContext)
 		result := generatorBody.Evaluation(genVM)
 		Assert(generator.AsyncGeneratorState == AsyncGeneratorStateExecuting)
-		agent.suspendExecutionContext(genContext)
 		generator.AsyncGeneratorState = AsyncGeneratorStateCompleted
 
 		if result.t == CompletionTypeNormal {
@@ -343,6 +343,8 @@ func AsyncGeneratorStart(
 		}
 		AsyncGeneratorCompleteStep(agent, generator, result, true, nil)
 		AsyncGeneratorDrainQueue(agent, generator)
+		agent.suspendExecutionContext(genContext)
+		agent.releaseAsyncContinuationContext(genContext)
 		generator.signalResumeCaller()
 	}
 
@@ -360,9 +362,11 @@ func AsyncGeneratorYield(agent *Agent, value Value) (co CompletionValue) {
 	var completion CompletionValue
 	completion.value = value
 
+	agent.executionContextMu.Lock()
 	Assert(agent.ExecutionContextStack.Len() >= 2)
 	previousContext := agent.ExecutionContextStack.Index(agent.ExecutionContextStack.Len() - 2)
 	previousRealm := previousContext.Realm
+	agent.executionContextMu.Unlock()
 	AsyncGeneratorCompleteStep(agent, generator, completion, false, previousRealm)
 	queue := generator.AsyncGeneratorQueue
 	if !queue.IsEmpty() {

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+remote_name="${1:-}"
+remote_url="${2:-}"
+
+is_zero_oid() {
+  case "$1" in
+    ""|*[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+pushing_main=0
+if [ ! -t 0 ]; then
+  while IFS=' ' read -r local_ref local_oid remote_ref remote_oid || [ -n "${local_ref:-}" ]; do
+    [ -n "${remote_ref:-}" ] || continue
+    if [ "$remote_ref" = "refs/heads/main" ] && ! is_zero_oid "${local_oid:-}"; then
+      pushing_main=1
+    fi
+  done
+fi
+
+if [ "$pushing_main" -ne 1 ]; then
+  echo "[pre-push] Skipping full checks (no non-delete push targeting refs/heads/main)."
+  exit 0
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+echo "[pre-push] Push to refs/heads/main detected (${remote_name:-remote}: ${remote_url:-unknown}). Running full verification..."
+
+if [ -n "$(git status --porcelain)" ]; then
+  echo "[pre-push] Warning: working tree has uncommitted changes; checks run against current working tree." >&2
+fi
+
+run_step() {
+  local label="$1"
+  shift
+  echo "[pre-push] ==> $label"
+  "$@"
+}
+
+run_step "go vet" go vet ./...
+run_step "make build" make build
+run_step "make test" make test
+run_step "make race" make race
+run_step "make cli-smoke" make cli-smoke
+
+echo "[pre-push] All checks passed."
