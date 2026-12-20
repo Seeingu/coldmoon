@@ -742,17 +742,18 @@ func (t *Tokenizer) identifierOrKeyword() Token {
 	return t.newToken(TIdentifier, value)
 }
 
-// keywordsMap contains the reduced set of reserved keywords. Legacy JS
-// keywords (var, with, void, debugger, do, enum) are removed, and contextual
-// keywords (async, static, from, as, of) are recognized by the parser only in
-// their syntactic positions.
+// keywordsMap contains Coldmoon's minimal set of 26 reserved keywords. Legacy
+// JS keywords (var, with, void, debugger, do, enum) and redundant operator
+// keywords (delete, in) are removed; undefined resolves through the immutable
+// global constant; contextual keywords (async, static, from, as, of, extends,
+// catch, finally, await, yield) are recognized by the parser only in their
+// syntactic scopes/positions.
 var keywordsMap = map[string]TokenType{
 	"if":         TIf,
 	"else":       TElse,
 	"true":       TTrue,
 	"false":      TFalse,
 	"null":       TNull,
-	"undefined":  TUndefined,
 	"this":       TThis,
 	"break":      TBreak,
 	"continue":   TContinue,
@@ -760,19 +761,13 @@ var keywordsMap = map[string]TokenType{
 	"throw":      TThrow,
 	"return":     TReturn,
 	"typeof":     TTypeof,
-	"yield":      TYield,
-	"await":      TAwait,
 	"function":   TFunction,
-	"in":         TIn,
 	"instanceof": TInstanceof,
 	"new":        TNew,
 	"let":        TLet,
 	"const":      TConst,
 	"try":        TTry,
-	"catch":      TCatch,
-	"finally":    TFinally,
 	"class":      TClass,
-	"extends":    TExtends,
 	"super":      TSuper,
 	"import":     TImport,
 	"export":     TExport,
@@ -780,7 +775,6 @@ var keywordsMap = map[string]TokenType{
 	"for":        TFor,
 	"switch":     TSwitch,
 	"case":       TCase,
-	"delete":     TDelete,
 }
 
 func (t *Tokenizer) keyword() (token Token, ok bool) {
@@ -854,7 +848,6 @@ func tokenCanEndExpression(tokenType TokenType) bool {
 		TTrue,
 		TFalse,
 		TNull,
-		TUndefined,
 		TThis,
 		TRightParen,
 		TRightBracket,

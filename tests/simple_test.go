@@ -141,7 +141,7 @@ const mapped = values.map(function(value) {
 assert(calls === 2);
 assert(mapped.length === 3);
 assert(mapped[0] === 2);
-assert(!(1 in mapped));
+assert(!Reflect.has(mapped, 1));
 assert(mapped[2] === 6);`)
 }
 
@@ -190,7 +190,7 @@ assert(copy !== values);
 const arrayLike = { 0: "a", 2: "c", length: 3 };
 const sliced = Array.prototype.slice.call(arrayLike, 1);
 assert(sliced.length === 2);
-assert(!(0 in sliced));
+assert(!Reflect.has(sliced, 0));
 assert(sliced[1] === "c");`)
 }
 
@@ -336,7 +336,7 @@ value.alpha = 2;
 value[first] = 3;
 value["01"] = 4;
 value[second] = 5;
-delete value.beta;
+Reflect.deleteProperty(value, "beta");
 value.beta = 6;
 const keys = Reflect.ownKeys(value);
 assertEqual(keys[0], "1");
@@ -1106,7 +1106,7 @@ const proxy = new Proxy({ length: 1 }, {
     if (property === "0") {
       throw sentinel;
     }
-    return property in target;
+    return Reflect.has(target, property);
   }
 });
 let caught = null;
@@ -1118,15 +1118,15 @@ try {
 assert(caught === sentinel);`)
 }
 
-// TestInOperatorUsesHasProperty verifies property-key conversion and prototype
-// lookup through the language-level relational operator.
-func TestInOperatorUsesHasProperty(t *testing.T) {
+// TestReflectHasUsesHasProperty verifies property-key conversion and prototype
+// lookup through Reflect.has.
+func TestReflectHasUsesHasProperty(t *testing.T) {
 	testSource(t, `const prototype = { inherited: true };
 const object = Object.create(prototype);
 object.own = true;
-assert("own" in object);
-assert("inherited" in object);
-assertEqual("missing" in object, false);`)
+assert(Reflect.has(object, "own"));
+assert(Reflect.has(object, "inherited"));
+assertEqual(Reflect.has(object, "missing"), false);`)
 }
 
 // TestObjectConstructorWithoutArguments verifies both call and construct forms
@@ -1161,10 +1161,10 @@ const inherited = function(a, b, c) {};
 assertEqual(inherited[Symbol.isConcatSpreadable], true);
 const result = [].concat(inherited);
 assertEqual(result.length, 3);
-assertEqual(0 in result, false);
-assertEqual(1 in result, false);
-assertEqual(2 in result, false);
-delete Function.prototype[Symbol.isConcatSpreadable];`)
+assertEqual(Reflect.has(result, 0), false);
+assertEqual(Reflect.has(result, 1), false);
+assertEqual(Reflect.has(result, 2), false);
+Reflect.deleteProperty(Function.prototype, Symbol.isConcatSpreadable);`)
 }
 
 // TestRegularExpressionLiteralEvaluation verifies a regex literal creates a
@@ -1353,7 +1353,7 @@ func TestEscapedStringDelimiter(t *testing.T) {
 // Object.prototype.toString observes the Boolean wrapper brand.
 func TestBooleanWrapperKeepsItsExoticIdentity(t *testing.T) {
 	testSource(t, `const original = Boolean.prototype.toString;
-delete Boolean.prototype.toString;
+Reflect.deleteProperty(Boolean.prototype, "toString");
 const object = new Boolean();
 assert(object.toString() === "[object Boolean]");
 Boolean.prototype.toString = original;`)
@@ -1537,7 +1537,7 @@ assert(Object(Symbol("test")).description === "test");`)
 // falls back to the ordinary toString/valueOf path.
 func TestSymbolWrapperOrdinaryStringConversion(t *testing.T) {
 	testSource(t, `const method = Symbol.prototype[Symbol.toPrimitive];
-delete Symbol.prototype[Symbol.toPrimitive];
+Reflect.deleteProperty(Symbol.prototype, Symbol.toPrimitive);
 assert("".concat(Object(Symbol())) === "Symbol()");
 assert(String(Object(Symbol("test"))) === "Symbol(test)");
 Symbol.prototype[Symbol.toPrimitive] = method;`)
@@ -1624,7 +1624,7 @@ a[4294967295];`,
   enumerable: false,
   configurable: false
 };
-delete a.b;
+Reflect.deleteProperty(a, "b");
 let b = 2;
 a.b = b;
 a.b;`,

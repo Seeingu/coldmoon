@@ -1016,6 +1016,19 @@ func (p *MethodDefinition) formalParameters() *FormalParameters {
 	return nil
 }
 
+func (p *MethodDefinition) functionBody() *FunctionBody {
+	if p.FunctionExpression != nil {
+		return p.FunctionExpression.Body
+	} else if p.GeneratorExpression != nil {
+		return p.GeneratorExpression.Body
+	} else if p.AsyncFunctionExpression != nil {
+		return p.AsyncFunctionExpression.Body
+	} else if p.AsyncGeneratorExpression != nil {
+		return p.AsyncGeneratorExpression.Body
+	}
+	return nil
+}
+
 func (p *MethodDefinition) astIsClassElementName() bool {
 	return p.PropertyName != nil
 }
@@ -1061,20 +1074,47 @@ func (p *MethodDefinition) DefineMethod(vm *VM, obj ObjectType, proto ObjectType
 		if proto != nil {
 			prototype = proto
 		} else {
-			prototype = realm.Intrinsics.FunctionPrototype
+			switch p.Type {
+			case MethodDefinitionTypeGenerator:
+				prototype = realm.Intrinsics.GeneratorFunctionPrototype
+			case MethodDefinitionTypeAsync:
+				prototype = realm.Intrinsics.AsyncFunctionPrototype
+			case MethodDefinitionTypeAsyncGenerator:
+				prototype = realm.Intrinsics.AsyncGeneratorFunctionPrototype
+			default:
+				prototype = realm.Intrinsics.FunctionPrototype
+			}
 		}
 		sourceText := p.sourceText()
 		closure := OrdinaryFunctionCreate(
 			agent,
 			prototype,
 			sourceText,
-			p.FunctionExpression.FormalParameters,
-			p.FunctionExpression.Body,
+			p.formalParameters(),
+			p.functionBody(),
 			functionCreateThisModeNonLexical,
 			env,
 			privateEnv,
 		)
 		MakeMethod(closure, obj)
+		switch p.Type {
+		case MethodDefinitionTypeGenerator:
+			genProto := OrdinaryObjectCreate(agent, realm.Intrinsics.GeneratorFunctionPrototypePrototype, nil)
+			closure.DefinePropertyOrThrow(NewStringPropertyKey("prototype"), &PropertyDescriptor{
+				Value:        genProto.ToValue(),
+				Writable:     true,
+				Enumerable:   false,
+				Configurable: false,
+			})
+		case MethodDefinitionTypeAsyncGenerator:
+			asyncGenProto := OrdinaryObjectCreate(agent, realm.Intrinsics.AsyncGeneratorFunctionPrototypePrototype, nil)
+			closure.DefinePropertyOrThrow(NewStringPropertyKey("prototype"), &PropertyDescriptor{
+				Value:        asyncGenProto.ToValue(),
+				Writable:     true,
+				Enumerable:   false,
+				Configurable: false,
+			})
+		}
 		co.value = &DefineMethodRecord{
 			Key:     propKey,
 			Closure: closure,
@@ -1608,21 +1648,6 @@ func (l *LiteralNull) Evaluation(vm *VM) CompletionValue {
 
 func (l *LiteralNull) String() string {
 	return "null"
-}
-
-type LiteralUndefined struct {
-	Literal
-}
-
-var _ Literal = (*LiteralUndefined)(nil)
-
-// 13.2.3.1
-func (l *LiteralUndefined) Evaluation(vm *VM) CompletionValue {
-	return UndefinedValue.ToCompletion()
-}
-
-func (l *LiteralUndefined) String() string {
-	return "LiteralUndefined"
 }
 
 type LiteralBoolean struct {
@@ -3258,8 +3283,6 @@ func (r RelationalOperator) String() string {
 		return ">="
 	case RelationalOperatorInstanceof:
 		return "instanceof"
-	case RelationalOperatorIn:
-		return "in"
 	}
 	return ""
 }
@@ -3270,7 +3293,6 @@ const (
 	RelationalOperatorLessThanOrEqual
 	RelationalOperatorGreaterThanOrEqual
 	RelationalOperatorInstanceof
-	RelationalOperatorIn
 )
 
 var operatorRelationMap = map[TokenType]RelationalOperator{
@@ -3279,19 +3301,15 @@ var operatorRelationMap = map[TokenType]RelationalOperator{
 	TLessThanEquals:    RelationalOperatorLessThanOrEqual,
 	TGreaterThanEquals: RelationalOperatorGreaterThanOrEqual,
 	TInstanceof:        RelationalOperatorInstanceof,
-	TIn:                RelationalOperatorIn,
 }
 
-// RelationalExpression [In, Yield, Await] :
+// RelationalExpression [Yield, Await] :
 // ShiftExpression[?Yield, ?Await]
-// RelationalExpression[?In, ?Yield, ?Await] < ShiftExpression[?Yield, ?Await]
-// RelationalExpression[?In, ?Yield, ?Await] > ShiftExpression[?Yield, ?Await]
-// RelationalExpression[?In, ?Yield, ?Await] <= ShiftExpression[?Yield, ?Await]
-// RelationalExpression[?In, ?Yield, ?Await] >= ShiftExpression[?Yield, ?Await]
-// RelationalExpression[?In, ?Yield, ?Await] instanceof
-// ShiftExpression[?Yield, ?Await]
-// [+In] RelationalExpression[+In, ?Yield, ?Await] in ShiftExpression[?Yield, ?Await]
-// [+In] PrivateIdentifier in ShiftExpression[?Yield, ?Await]
+// RelationalExpression[?Yield, ?Await] < ShiftExpression[?Yield, ?Await]
+// RelationalExpression[?Yield, ?Await] > ShiftExpression[?Yield, ?Await]
+// RelationalExpression[?Yield, ?Await] <= ShiftExpression[?Yield, ?Await]
+// RelationalExpression[?Yield, ?Await] >= ShiftExpression[?Yield, ?Await]
+// RelationalExpression[?Yield, ?Await] instanceof ShiftExpression[?Yield, ?Await]
 type RelationalExpression struct {
 	Expression
 	Left     Expression
@@ -3349,23 +3367,6 @@ func (e *RelationalExpression) Evaluation(vm *VM) (co CompletionValue) {
 		return NewBooleanValue(isLessThan != UndefinedValue && !isLessThan.ToBoolean()).ToCompletion()
 	case RelationalOperatorInstanceof:
 		return NewBooleanValue(vm.InstanceOfOperator(lval, rval)).ToCompletion()
-	case RelationalOperatorIn:
-		if !rval.IsObject() {
-			return co.ThrowTypeError(vm.agent, "right-hand side of 'in' is not an object")
-		}
-		propertyKey, isAbrupt, rt := ReturnIfAbrupt(ToPropertyKey(vm.agent, lval), co)
-		if isAbrupt {
-			return rt
-		}
-		object := MustGetObject(rval)
-		hasProperty, isAbrupt, rt := ReturnIfAbrupt(
-			object.internalMethods().HasProperty(object, propertyKey),
-			co,
-		)
-		if isAbrupt {
-			return rt
-		}
-		return NewBooleanValue(hasProperty).ToCompletion()
 	}
 	panic("unreachable")
 }
@@ -3379,8 +3380,7 @@ func (e *RelationalExpression) String() string {
 type UnaryOperator int
 
 const (
-	UnaryOperatorDelete UnaryOperator = iota
-	UnaryOperatorTypeof
+	UnaryOperatorTypeof UnaryOperator = iota
 	UnaryOperatorAddition
 	UnaryOperatorSubtraction
 	UnaryOperatorLogicalNot
@@ -3389,8 +3389,6 @@ const (
 
 func (u UnaryOperator) String() string {
 	switch u {
-	case UnaryOperatorDelete:
-		return "delete"
 	case UnaryOperatorTypeof:
 		return "typeof"
 	case UnaryOperatorAddition:
@@ -3439,10 +3437,6 @@ func (u *UnaryExpression) astIsBitwiseNot() bool {
 
 func (u *UnaryExpression) astIsTypeof() bool {
 	return u.Operator == UnaryOperatorTypeof
-}
-
-func (u *UnaryExpression) astIsDelete() bool {
-	return u.Operator == UnaryOperatorDelete
 }
 
 // spec: 13.5.3.1, 13.5.4.1, 13.5.5.1, 13.5.6.1, 13.5.7.1
@@ -3532,54 +3526,6 @@ func (u *UnaryExpression) Evaluation(vm *VM) (co CompletionValue) {
 			return FalseValue.ToCompletion()
 		} else {
 			return TrueValue.ToCompletion()
-		}
-	case u.astIsDelete():
-		// 13.5.1.2
-		refValue, isAbrupt, rt := ReturnIfAbrupt(u.Operand.Evaluation(vm), co)
-		if isAbrupt {
-			return rt
-		}
-		ref, ok := refValue.ReferenceRecord()
-		if !ok {
-			return TrueValue.ToCompletion()
-		}
-		if ref.IsUnresolvableReference() {
-			Assert(!ref.Strict)
-			return TrueValue.ToCompletion()
-		}
-		if ref.IsPropertyReference() {
-			Assert(!ref.IsPrivateReference())
-			if ref.IsSuperReference() {
-				return vm.abrupt(agent.ThrowException(ReferenceError, "cannot delete super property"))
-			}
-			v, _ := ref.Base.Value()
-			baseObj, isAbrupt, rt := ReturnIfAbrupt(v.ToObject(agent), co)
-			if isAbrupt {
-				return rt
-			}
-			var referencedName PropertyKey
-			if ref.ReferencedName.PrivateName != nil {
-				panic("unreachable")
-			} else if ref.ReferencedName.Symbol != nil {
-				referencedName = NewSymbolPropertyKey(ref.ReferencedName.Symbol)
-			} else {
-				referencedName = NewStringPropertyKey(ref.ReferencedName.String)
-			}
-			deleteStatus, isAbrupt, rt := ReturnIfAbrupt(
-				baseObj.internalMethods().Delete(baseObj, referencedName),
-				co,
-			)
-			if isAbrupt {
-				return rt
-			}
-			if !deleteStatus && ref.Strict {
-				return vm.abrupt(agent.ThrowTypeError("cannot delete property"))
-			}
-			return NewBooleanValue(deleteStatus).ToCompletion()
-		} else {
-			base, ok := ref.Base.Env()
-			Assert(ok)
-			return NewBooleanValue(base.DeleteBinding(ref.ReferencedName.String)).ToCompletion()
 		}
 	}
 	panic("UnaryExpression: unknown operator")

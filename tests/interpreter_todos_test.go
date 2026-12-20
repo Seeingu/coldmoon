@@ -122,22 +122,27 @@ assertEqual(asyncCaught, asyncThrown, "async iterator close preserves the body t
 `, realm)
 }
 
-func TestStrictDeleteFailureIsCatchableCompletion(t *testing.T) {
+func TestReflectDeletePropertyHandlesNonConfigurableAndAbruptTrap(t *testing.T) {
 	testSource(t, `
+const target = {};
+Object.defineProperty(target, "fixed", {
+  value: 1,
+  configurable: false
+});
+assertEqual(Reflect.deleteProperty(target, "fixed"), false, "non-configurable property returns false");
+assertEqual(target.fixed, 1, "non-configurable property remains intact");
+
 let caughtDeleteError = false;
+const proxy = new Proxy(target, {
+  deleteProperty() {
+    throw new TypeError("blocked delete");
+  }
+});
 try {
-  (function () {
-    "use strict";
-    const target = {};
-    Object.defineProperty(target, "fixed", {
-      value: 1,
-      configurable: false
-    });
-    delete target.fixed;
-  })();
+  Reflect.deleteProperty(proxy, "fixed");
 } catch (error) {
   caughtDeleteError = error instanceof TypeError;
 }
-assertEqual(caughtDeleteError, true, "strict delete reports a catchable TypeError completion");
+assertEqual(caughtDeleteError, true, "abrupt deleteProperty trap reports a catchable TypeError completion");
 `)
 }

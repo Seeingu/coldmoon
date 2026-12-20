@@ -78,7 +78,6 @@ const (
 	TTrue
 	TFalse
 	TNull
-	TUndefined
 	TIf
 	TElse
 	TWhile
@@ -86,25 +85,17 @@ const (
 	TReturn
 	TThrow
 	TTypeof
-	TYield
-	TAwait
 	TFunction
-	TDelete
-	TComment
 	TTemplateHead
 	TTemplateMiddle
 	TTemplateTail
 	TNoSubstitutionTemplate
-	TIn
 	TInstanceof
 	TNew
 	TLet
 	TConst
 	TTry
-	TCatch
-	TFinally
 	TClass
-	TExtends
 	TSuper
 	TImport
 	TExport
@@ -112,7 +103,6 @@ const (
 	TFor
 	TSwitch
 	TCase
-	TDefaultCase
 	TContinue
 	TEOF
 )

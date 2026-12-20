@@ -54,9 +54,10 @@ func TestParseModuleDetectsTopLevelAwait(t *testing.T) {
 		{name: "await expression", source: `await Promise.resolve(1);`, want: true},
 		{name: "for await", source: `for await (const value of []) { value; }`, want: true},
 		{name: "nested function", source: `async function nested() { await Promise.resolve(1); }`},
+		{name: "class heritage", source: `class Example extends (await Base) {}`, want: true},
 		{name: "class computed name", source: `class Example { [await 1]() {} }`, want: true},
-		{name: "class field initializer", source: `class Example { field = await 1; }`},
-		{name: "class static block", source: `class Example { static { await 1; } }`},
+		{name: "class field initializer", source: `class Example { field = async () => await 1; }`},
+		{name: "class static block", source: `class Example { static { (async () => await 1)(); } }`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -64,6 +65,17 @@ func TestParseModuleDetectsTopLevelAwait(t *testing.T) {
 			if module.HasTLA != test.want {
 				t.Fatalf("HasTLA = %v, want %v", module.HasTLA, test.want)
 			}
+		})
+	}
+
+	// Direct await expressions are disallowed inside synchronous class field
+	// initializers and class static blocks.
+	for _, invalid := range []string{
+		`class Example { field = await 1; }`,
+		`class Example { static { await 1; } }`,
+	} {
+		requirePanic(t, func() {
+			ParseModule(invalid, realm, HostDefined{})
 		})
 	}
 }
