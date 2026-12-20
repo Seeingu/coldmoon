@@ -107,11 +107,11 @@ assertEqual(asyncArrow.toString(), "async value => value + 1");
 `)
 	})
 
-	t.Run("var binding pattern", func(t *testing.T) {
+	t.Run("let array binding pattern", func(t *testing.T) {
 		testSource(t, `
-var [varFirst, varSecond] = [10, 20];
-assertEqual(varFirst, 10);
-assertEqual(varSecond, 20);
+let [letFirst, letSecond] = [10, 20];
+assertEqual(letFirst, 10);
+assertEqual(letSecond, 20);
 `)
 	})
 

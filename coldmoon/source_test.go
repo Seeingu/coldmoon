@@ -101,7 +101,6 @@ func TestCheckSourceRejectsPrefixOnlyOperatorAfterExpression(t *testing.T) {
 func TestCheckSourceRejectsScriptDeclarationCollisions(t *testing.T) {
 	tests := map[string]string{
 		"duplicate lexical":       "let value; const value = 1;",
-		"lexical versus var":      "let value; var value;",
 		"lexical versus function": "class value {}; function value() {}",
 	}
 	for name, sourceText := range tests {
@@ -120,8 +119,7 @@ func TestCheckSourceRejectsScriptDeclarationCollisions(t *testing.T) {
 
 func TestCheckSourceRejectsModuleDeclarationCollisions(t *testing.T) {
 	tests := map[string]string{
-		"duplicate lexical":  `let value; const value = 1;`,
-		"lexical versus var": `let value; var value;`,
+		"duplicate lexical": `let value; const value = 1;`,
 		"import versus lexical": `import { value } from "./dep.js";
 let value;`,
 		"duplicate imported local": `import { value as local } from "./a.js";
@@ -156,10 +154,10 @@ func TestCheckSourceRejectsMissingConstInitializer(t *testing.T) {
 	}
 }
 
-func TestCheckSourceRejectsMissingVariableDeclaration(t *testing.T) {
-	for _, sourceText := range []string{"var;", "var value,;"} {
+func TestCheckSourceRejectsMissingLexicalDeclaration(t *testing.T) {
+	for _, sourceText := range []string{"let;", "let value,;"} {
 		t.Run(sourceText, func(t *testing.T) {
-			err := CheckSource(Source{Text: sourceText, Name: "var.js", Kind: SourceScript}, nil)
+			err := CheckSource(Source{Text: sourceText, Name: "let.js", Kind: SourceScript}, nil)
 			var diagnostic *Diagnostic
 			if !errors.As(err, &diagnostic) {
 				t.Fatalf("error = %T, want *Diagnostic", err)
@@ -250,13 +248,13 @@ func TestEvaluateSourceReturnsLexicalRedeclarationDiagnosticAcrossSubmissions(t 
 	}
 }
 
-func TestEvaluateSourceReturnsLexicalVarCollisionDiagnosticAcrossSubmissions(t *testing.T) {
+func TestEvaluateSourceReturnsDeclarationCollisionDiagnosticAcrossSubmissions(t *testing.T) {
 	tests := map[string]struct {
 		first  string
 		second string
 	}{
-		"lexical then var":      {first: "let value = 1;", second: "var value = 2;"},
-		"var then lexical":      {first: "var value = 1;", second: "let value = 2;"},
+		"let then const":        {first: "let value = 1;", second: "const value = 2;"},
+		"function then let":     {first: "function value() {}", second: "let value = 2;"},
 		"lexical then function": {first: "const value = 1;", second: "function value() {}"},
 	}
 	for name, test := range tests {
@@ -500,7 +498,7 @@ func TestCheckSourceClassifiesIncompleteInput(t *testing.T) {
 	for _, sourceText := range []string{
 		"function value() {",
 		"const value",
-		"var value,",
+		"let value,",
 		"const value = `open",
 		"`head $",
 		"`head ${value + `$",
@@ -596,7 +594,6 @@ func TestCheckSourceClassifiesMissingRequiredStatementsAsIncomplete(t *testing.T
 		"if (true)",
 		"if (true) {} else",
 		"while (true)",
-		"for (value in source)",
 		"for (value of source)",
 		"label:",
 	} {

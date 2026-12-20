@@ -4,11 +4,12 @@ const target = {
 };
 
 const handler3 = {
-    get(target, prop, receiver) {
+    get(...args) {
+        const [target, prop] = args;
         if (prop === "message2") {
             return "world";
         }
-        return Reflect.get(...arguments);
+        return Reflect.get(...args);
     },
 };
 

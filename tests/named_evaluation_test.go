@@ -2,11 +2,11 @@ package tests
 
 import "testing"
 
-// TestBindingsInferAnonymousFunctionNames verifies NamedEvaluation for var,
-// lexical, async, generator, arrow, and class initializers.
+// TestBindingsInferAnonymousFunctionNames verifies NamedEvaluation for lexical,
+// async, generator, arrow, and class initializers.
 func TestBindingsInferAnonymousFunctionNames(t *testing.T) {
 	testSource(t, `
-var ordinary = function() {};
+const ordinary = function() {};
 let arrow = () => 1;
 const asyncFunction = async function() {};
 const generator = function*() {};

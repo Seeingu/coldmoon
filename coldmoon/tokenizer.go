@@ -307,12 +307,21 @@ func (t *Tokenizer) peek() Token {
 		}
 		return t.newToken(TGreaterThan, ">")
 	case '=':
+		start := t.Index
 		t.step()
 		if t.match('=') {
 			if t.match('=') {
 				return t.newToken(TStrictEquals, "===")
 			}
-			return t.newToken(TEqualsEquals, "==")
+			panic(&parseFailure{
+				message:    "loose equality operator '==' is disabled; use '===' instead",
+				start:      start,
+				end:        t.Index,
+				incomplete: false,
+				committed:  true,
+				sourceName: t.sourceName,
+				sourceText: string(t.SourceText),
+			})
 		}
 		if t.match('>') {
 			return t.newToken(TArrow, "=>")
@@ -331,12 +340,21 @@ func (t *Tokenizer) peek() Token {
 		}
 		return t.newToken(TPipe, "|")
 	case '!':
+		start := t.Index
 		t.step()
 		if t.match('=') {
 			if t.match('=') {
 				return t.newToken(TStrictNotEquals, "!==")
 			}
-			return t.newToken(TNotEquals, "!=")
+			panic(&parseFailure{
+				message:    "loose inequality operator '!=' is disabled; use '!==' instead",
+				start:      start,
+				end:        t.Index,
+				incomplete: false,
+				committed:  true,
+				sourceName: t.sourceName,
+				sourceText: string(t.SourceText),
+			})
 		}
 		return t.newToken(TNot, "!")
 	case '?':
@@ -520,21 +538,30 @@ func (t *Tokenizer) string() Token {
 			// CRLF is a single LineTerminatorSequence.
 			t.match('\n')
 		case '0':
-			// \0 is NUL unless a decimal digit follows, which makes it a
-			// legacy octal escape (sloppy mode only).
+			// \0 is NUL; legacy octal escapes (\00-\07) and \0 followed by a
+			// decimal digit are disallowed.
 			if !t.atEnd() && t.SourceText[t.Index] >= '0' && t.SourceText[t.Index] <= '9' {
-				value.WriteRune(t.parseLegacyOctalEscape(escaped))
-			} else {
-				value.WriteRune(0)
+				panic(&parseFailure{
+					message:    "legacy octal escape sequences are not allowed",
+					start:      t.Index - 2,
+					end:        t.Index + 1,
+					incomplete: false,
+					committed:  true,
+					sourceName: t.sourceName,
+					sourceText: string(t.SourceText),
+				})
 			}
-		case '1', '2', '3', '4', '5', '6', '7':
-			// Legacy octal escape sequences (ES2024 12.9.4).
-			value.WriteRune(t.parseLegacyOctalEscape(escaped))
-		case '8', '9':
-			// \8 and \9 are not octal digits; in sloppy mode they stand for
-			// themselves and any following octal digits belong to the next
-			// escape.
-			value.WriteRune(escaped)
+			value.WriteRune(0)
+		case '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			panic(&parseFailure{
+				message:    "legacy octal escape sequences are not allowed",
+				start:      t.Index - 2,
+				end:        t.Index,
+				incomplete: false,
+				committed:  true,
+				sourceName: t.sourceName,
+				sourceText: string(t.SourceText),
+			})
 		case 'x':
 			code, ok := t.parseHexDigits(2)
 			if !ok {
@@ -552,28 +579,6 @@ func (t *Tokenizer) string() Token {
 		}
 	}
 	panic(t.parseFailure("unterminated string"))
-}
-
-// parseLegacyOctalEscape consumes the octal digits that follow an escape
-// introducer and returns the decoded byte value (0-255). The introducer itself
-// has already been stepped over.
-func (t *Tokenizer) parseLegacyOctalEscape(first rune) rune {
-	code := int(first - '0')
-	for digits := 0; digits < 2 && !t.atEnd(); digits++ {
-		ch := t.SourceText[t.Index]
-		if ch < '0' || ch > '7' {
-			break
-		}
-		code = code*8 + int(ch-'0')
-		if code > 255 {
-			// A legacy octal escape is limited to three octal digits; values
-			// beyond 255 are a SyntaxError in engines. Decode modulo 256 to
-			// keep the scanner total.
-			code %= 256
-		}
-		t.step()
-	}
-	return rune(code)
 }
 
 // parseHexDigits reads exactly n hex digits starting at the current position.
@@ -731,12 +736,16 @@ func (t *Tokenizer) identifierOrKeyword() Token {
 		}
 	}
 	value := string(t.SourceText[start:t.Index])
-	if lo.Contains(lo.Keys(keywordsMap), value) {
-		return t.newToken(keywordsMap[value], value)
+	if tokenType, ok := keywordsMap[value]; ok {
+		return t.newToken(tokenType, value)
 	}
 	return t.newToken(TIdentifier, value)
 }
 
+// keywordsMap contains the reduced set of reserved keywords. Legacy JS
+// keywords (var, with, void, debugger, do, enum) are removed, and contextual
+// keywords (async, static, from, as, of) are recognized by the parser only in
+// their syntactic positions.
 var keywordsMap = map[string]TokenType{
 	"if":         TIf,
 	"else":       TElse,
@@ -744,15 +753,12 @@ var keywordsMap = map[string]TokenType{
 	"false":      TFalse,
 	"null":       TNull,
 	"undefined":  TUndefined,
-	"debugger":   TDebugger,
 	"this":       TThis,
 	"break":      TBreak,
 	"continue":   TContinue,
 	"while":      TWhile,
-	"do":         TDo,
 	"throw":      TThrow,
 	"return":     TReturn,
-	"void":       TVoid,
 	"typeof":     TTypeof,
 	"yield":      TYield,
 	"await":      TAwait,
@@ -760,7 +766,6 @@ var keywordsMap = map[string]TokenType{
 	"in":         TIn,
 	"instanceof": TInstanceof,
 	"new":        TNew,
-	"var":        TVar,
 	"let":        TLet,
 	"const":      TConst,
 	"try":        TTry,
@@ -772,16 +777,9 @@ var keywordsMap = map[string]TokenType{
 	"import":     TImport,
 	"export":     TExport,
 	"default":    TDefault,
-	"from":       TFrom,
-	"as":         TAs,
 	"for":        TFor,
-	"of":         TOf,
-	"with":       TWith,
 	"switch":     TSwitch,
 	"case":       TCase,
-	"enum":       TEnum,
-	"async":      TAsync,
-	"static":     TStatic,
 	"delete":     TDelete,
 }
 
@@ -858,7 +856,6 @@ func tokenCanEndExpression(tokenType TokenType) bool {
 		TNull,
 		TUndefined,
 		TThis,
-		TAsync,
 		TRightParen,
 		TRightBracket,
 		TRightBrace,

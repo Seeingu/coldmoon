@@ -70,7 +70,7 @@ func TestParseModuleDetectsTopLevelAwait(t *testing.T) {
 
 func TestEvaluateSynchronousModuleWithoutExecutionContext(t *testing.T) {
 	agent, realm := newSourceTextModuleTestRealm(t)
-	module := ParseModule(`var answer = 42;`, realm, HostDefined{})
+	module := ParseModule(`let answer = 42;`, realm, HostDefined{})
 	module.Status = ModuleStatusUnlinked
 	if err := module.Link(); err != nil {
 		t.Fatalf("link failed: %v", err)
@@ -92,7 +92,7 @@ func TestEvaluateSynchronousModuleWithoutExecutionContext(t *testing.T) {
 
 func TestLoadRequestedModulesResolvesForAlreadyLoadedModule(t *testing.T) {
 	_, realm := newSourceTextModuleTestRealm(t)
-	module := ParseModule(`var ready = true;`, realm, HostDefined{})
+	module := ParseModule(`let ready = true;`, realm, HostDefined{})
 	module.Status = ModuleStatusUnlinked
 
 	promise := module.LoadRequestedModules()
@@ -127,7 +127,7 @@ func TestEvaluateRejectsInsteadOfPanickingOnModuleThrow(t *testing.T) {
 func TestFailedDependencyCanCreateItsOwnRejectedEvaluationPromise(t *testing.T) {
 	_, realm := newSourceTextModuleTestRealm(t)
 	dependency := ParseModule(`throw "dependency failed";`, realm, HostDefined{})
-	root := ParseModule(`var skipped = 1;`, realm, HostDefined{})
+	root := ParseModule(`let skipped = 1;`, realm, HostDefined{})
 	dependency.Status = ModuleStatusUnlinked
 	root.Status = ModuleStatusUnlinked
 	root.RequestedModules = []string{"dependency"}
@@ -181,7 +181,7 @@ func TestModuleDeclarationInstantiationCreatesStaticBindings(t *testing.T) {
 let mutable = 1;
 const fixed = 2;
 class Example {}
-var { destructured } = { destructured: 3 };
+const { destructured } = { destructured: 3 };
 function callable() { return 4; }
 `, realm, HostDefined{})
 	module.Status = ModuleStatusUnlinked
@@ -203,8 +203,8 @@ function callable() { return 4; }
 	if env.Bindings["Example"].Value != nil || env.Bindings["Example"].Mutable {
 		t.Fatal("class binding was not created as an uninitialized immutable binding")
 	}
-	if env.Bindings["destructured"].Value != UndefinedValue {
-		t.Fatal("destructuring var binding was not initialized to undefined")
+	if env.Bindings["destructured"].Value != nil || env.Bindings["destructured"].Mutable {
+		t.Fatal("destructuring const binding was not created as an uninitialized immutable binding")
 	}
 	if _, ok := env.Bindings["callable"].Value.GetObject(); !ok {
 		t.Fatal("function declaration was not instantiated during linking")
@@ -452,7 +452,7 @@ func TestResolveExportCoversIndirectNamespaceAndStarAmbiguity(t *testing.T) {
 func TestTopLevelAwaitDelaysAndThenExecutesAsyncAncestors(t *testing.T) {
 	agent, realm := newSourceTextModuleTestRealm(t)
 	dependency := ParseModule(`await 1;`, realm, HostDefined{})
-	root := ParseModule(`var completed = 1;`, realm, HostDefined{})
+	root := ParseModule(`let completed = 1;`, realm, HostDefined{})
 	dependency.Status = ModuleStatusUnlinked
 	root.Status = ModuleStatusUnlinked
 	root.RequestedModules = []string{"dependency"}
@@ -466,7 +466,7 @@ func TestTopLevelAwaitDelaysAndThenExecutesAsyncAncestors(t *testing.T) {
 		t.Fatalf("evaluation promise state = %v, want pending", promise.PromiseState)
 	}
 	before := root.Environment.GetBindingValue(agent, "completed", true)
-	if before.IsAbrupt() || before.Data() != UndefinedValue {
+	if !before.IsAbrupt() {
 		t.Fatalf("ancestor ran before async dependency settled: %v", before.Data())
 	}
 
@@ -544,7 +544,7 @@ func TestTopLevelAwaitPreservesDFSEvaluationOrderForAvailableAncestors(t *testin
 func TestTopLevelAwaitFailureRejectsWaitingCycleRoot(t *testing.T) {
 	agent, realm := newSourceTextModuleTestRealm(t)
 	dependency := ParseModule(`await 1; throw "dependency failed";`, realm, HostDefined{})
-	root := ParseModule(`var completed = 1;`, realm, HostDefined{})
+	root := ParseModule(`let completed = 1;`, realm, HostDefined{})
 	dependency.Status = ModuleStatusUnlinked
 	root.Status = ModuleStatusUnlinked
 	root.RequestedModules = []string{"dependency"}
@@ -565,14 +565,14 @@ func TestTopLevelAwaitFailureRejectsWaitingCycleRoot(t *testing.T) {
 		t.Fatal("async rejection was not recorded on dependency ancestors")
 	}
 	completed := root.Environment.GetBindingValue(agent, "completed", true)
-	if completed.IsAbrupt() || completed.Data() != UndefinedValue {
+	if !completed.IsAbrupt() {
 		t.Fatalf("rejected ancestor unexpectedly executed: %v", completed.Data())
 	}
 }
 
 func TestRejectedAwaitRejectsModuleEvaluation(t *testing.T) {
 	agent, realm := newSourceTextModuleTestRealm(t)
-	module := ParseModule(`await Promise.reject("awaited failure"); var skipped = 1;`, realm, HostDefined{})
+	module := ParseModule(`await Promise.reject("awaited failure"); let skipped = 1;`, realm, HostDefined{})
 	module.Status = ModuleStatusUnlinked
 	if err := module.Link(); err != nil {
 		t.Fatalf("link failed: %v", err)
@@ -587,14 +587,14 @@ func TestRejectedAwaitRejectsModuleEvaluation(t *testing.T) {
 		t.Fatalf("rejection reason = %q", got)
 	}
 	skipped := module.Environment.GetBindingValue(agent, "skipped", true)
-	if skipped.IsAbrupt() || skipped.Data() != UndefinedValue {
+	if !skipped.IsAbrupt() {
 		t.Fatalf("module continued after rejected await: %v", skipped.Data())
 	}
 }
 
 func TestTopLevelAwaitRunsWithoutPreexistingExecutionContext(t *testing.T) {
 	agent, realm := newSourceTextModuleTestRealm(t)
-	module := ParseModule(`await 1; await 2; var completed = 3;`, realm, HostDefined{})
+	module := ParseModule(`await 1; await 2; let completed = 3;`, realm, HostDefined{})
 	module.Status = ModuleStatusUnlinked
 	if err := module.Link(); err != nil {
 		t.Fatalf("link failed: %v", err)

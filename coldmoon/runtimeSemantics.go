@@ -151,10 +151,10 @@ type RuntimeSemanticsArrayAccumulation interface {
 
 // MARK: - Loop
 
-// RuntimeSemanticsForInOfLoopEvaluation
+// RuntimeSemanticsForOfLoopEvaluation
 // spec: 13.7.5.5
-type RuntimeSemanticsForInOfLoopEvaluation interface {
-	ForInOfLoopEvaluation(vm *VM, labelSet []string) (co CompletionValue)
+type RuntimeSemanticsForOfLoopEvaluation interface {
+	ForOfLoopEvaluation(vm *VM, labelSet []string) (co CompletionValue)
 }
 
 // RuntimeSemanticsWhileLoopEvaluation

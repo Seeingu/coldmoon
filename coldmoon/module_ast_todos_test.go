@@ -92,12 +92,6 @@ func TestModuleASTExportEntriesCoverEveryDeclarationForm(t *testing.T) {
 			{Name: moduleASTIdentifierName("source"), Alias: moduleASTIdentifierName("alias")},
 		}},
 	}}
-	variable := &ModuleItemExportDeclaration{VariableStatement: &VariableStatement{
-		DeclarationList: &VariableDeclarationList{Items: []*VariableDeclaration{
-			{BindingIdentifier: "first"},
-			{BindingIdentifier: "second"},
-		}},
-	}}
 	lexical := &ModuleItemExportDeclaration{Declaration: &LexicalDeclaration{
 		Type: LetOrConstConst,
 		BindingList: &BindingList{Items: []*LexicalBinding{
@@ -127,7 +121,6 @@ func TestModuleASTExportEntriesCoverEveryDeclarationForm(t *testing.T) {
 				{Name: moduleASTStringName("strange-name"), Alias: moduleASTStringName("quoted-export")},
 			}},
 		}}),
-		variable,
 		lexical,
 		defaultFunction,
 		defaultClass,
@@ -141,8 +134,6 @@ func TestModuleASTExportEntriesCoverEveryDeclarationForm(t *testing.T) {
 		{ExportName: "ns-name", ModuleRequest: "./namespace", ImportName: ImportNameAll},
 		{ExportName: "renamed", ModuleRequest: "./named", ImportName: "remote"},
 		{ExportName: "quoted-export", ModuleRequest: "./named", ImportName: "strange-name"},
-		{ExportName: "first", LocalName: "first"},
-		{ExportName: "second", LocalName: "second"},
 		{ExportName: "lexicalA", LocalName: "lexicalA"},
 		{ExportName: "lexicalB", LocalName: "lexicalB"},
 		{ExportName: "default", LocalName: "namedDefault"},
@@ -152,8 +143,8 @@ func TestModuleASTExportEntriesCoverEveryDeclarationForm(t *testing.T) {
 	if got := module.exportEntries(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("export entries = %#v, want %#v", got, want)
 	}
-	if got, want := variable.BoundNames(), []IdentifierName{"first", "second"}; !slices.Equal(got, want) {
-		t.Fatalf("variable export BoundNames = %v, want %v", got, want)
+	if got, want := lexical.BoundNames(), []IdentifierName{"lexicalA", "lexicalB"}; !slices.Equal(got, want) {
+		t.Fatalf("lexical export BoundNames = %v, want %v", got, want)
 	}
 	if got, want := defaultFunction.BoundNames(), []IdentifierName{"namedDefault", "*default*"}; !slices.Equal(got, want) {
 		t.Fatalf("named default BoundNames = %v, want %v", got, want)
@@ -255,8 +246,7 @@ func TestModuleASTDefaultExpressionInitializesSyntheticBinding(t *testing.T) {
 	context := &ExecutionContext{
 		Realm: realm,
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  env,
-			VariableEnvironment: env,
+			LexicalEnvironment: env,
 		},
 	}
 	scope := agent.enterExecutionContext(context)

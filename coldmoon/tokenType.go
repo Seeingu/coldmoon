@@ -25,7 +25,6 @@ const (
 	TLessThanEquals
 	TGreaterThanEquals
 	TEquals
-	TNotEquals
 	TStrictEquals
 	TStrictNotEquals
 	TPlus
@@ -52,7 +51,6 @@ const (
 	TTilde
 	TSlash
 	TSlashSlash
-	TEqualsEquals
 	TArrow
 	TPlusEquals
 	TThis
@@ -79,17 +77,14 @@ const (
 	TRegularExpression
 	TTrue
 	TFalse
-	TDebugger
 	TNull
 	TUndefined
 	TIf
 	TElse
 	TWhile
 	TBreak
-	TDo
 	TReturn
 	TThrow
-	TVoid
 	TTypeof
 	TYield
 	TAwait
@@ -101,10 +96,8 @@ const (
 	TTemplateTail
 	TNoSubstitutionTemplate
 	TIn
-	TStatic
 	TInstanceof
 	TNew
-	TVar
 	TLet
 	TConst
 	TTry
@@ -116,16 +109,10 @@ const (
 	TImport
 	TExport
 	TDefault
-	TAsync
-	TFrom
-	TAs
 	TFor
-	TOf
-	TWith
 	TSwitch
 	TCase
 	TDefaultCase
 	TContinue
-	TEnum
 	TEOF
 )

@@ -25,14 +25,6 @@ const (
 	AnalyzeQueryIsStringLiteral
 )
 
-// MARK: - Scope Declaration
-
-// VarScopedDeclaration Enum
-type VarScopedDeclaration struct {
-	VariableDeclaration  *VariableDeclaration
-	HoistableDeclaration DeclarationHoistable
-}
-
 // MARK: - PrimaryExpression
 
 type PrimaryExpression interface {
@@ -176,7 +168,7 @@ func (p *IdentifierReference) Evaluation(vm *VM) CompletionValue {
 	return NewReferenceRecordValue(
 		vm.agent.ResolveBinding(
 			p.Identifier,
-			nil, vm.containedInStrictCode,
+			nil, true,
 		),
 	).ToCompletion()
 }
@@ -915,14 +907,6 @@ func (p *PropertyDefinitionNameAndExpression) PropertyDefinitionEvaluation(vm *V
 	if isAbrupt {
 		return rt
 	}
-	var isProtoSetter bool
-	if vm.IsJSONParse {
-		isProtoSetter = false
-	} else if key, ok := pk.(StringPropertyKey); ok && key.Value == "__proto__" && !IsComputedPropertyKeyDefault(p.Name) {
-		isProtoSetter = true
-	} else {
-		isProtoSetter = false
-	}
 
 	var propValue Value
 	if IsAnonymousFunctionDefinition(p.Expression) {
@@ -936,14 +920,6 @@ func (p *PropertyDefinitionNameAndExpression) PropertyDefinitionEvaluation(vm *V
 			return rt
 		}
 		propValue = pv
-	}
-	if isProtoSetter {
-		if propValue == NullValue {
-			object.SetPrototype(nil)
-		} else if propValue.IsObject() {
-			object.SetPrototype(MustGetObject(propValue))
-		}
-		return co
 	}
 	// A fresh ordinary object cannot already contain a non-configurable own
 	// property at this key.
@@ -1573,18 +1549,16 @@ func (m *MemberExpression) Evaluation(vm *VM) (co CompletionValue) {
 	if isAbrupt {
 		return rt
 	}
-	strict := vm.containedInStrictCode
-
 	switch prop := m.Property.(type) {
 	case *ASTPropertyExpression:
-		r, isAbrupt, rt := ReturnIfAbrupt(vm.EvaluatePropertyAccessWithExpressionKey(baseValue, prop.Expression, strict), co)
+		r, isAbrupt, rt := ReturnIfAbrupt(vm.EvaluatePropertyAccessWithExpressionKey(baseValue, prop.Expression, true), co)
 		if isAbrupt {
 			return rt
 		}
 		return NewReferenceRecordValue(r).ToCompletion()
 	case *ASTPropertyIdentifier:
 		return NewReferenceRecordValue(
-			vm.EvaluatePropertyAccessWithIdentifierKey(baseValue, prop.Identifier, strict),
+			vm.EvaluatePropertyAccessWithIdentifierKey(baseValue, prop.Identifier, true),
 		).ToCompletion()
 	case *ASTPropertyPrivateIdentifier:
 		return NewReferenceRecordValue(
@@ -1945,7 +1919,7 @@ func (o *OptionalExpressionProperty) ChainEvaluation(vm *VM, baseValue Value, ba
 		return vm.EvaluateCall(baseValue, baseReference, arguments)
 	} else if o.astIsExpression() {
 		r, isAbrupt, rt := ReturnIfAbrupt(
-			vm.EvaluatePropertyAccessWithExpressionKey(baseValue, o.Expression, vm.containedInStrictCode),
+			vm.EvaluatePropertyAccessWithExpressionKey(baseValue, o.Expression, true),
 			co,
 		)
 		if isAbrupt {
@@ -1954,7 +1928,7 @@ func (o *OptionalExpressionProperty) ChainEvaluation(vm *VM, baseValue Value, ba
 		return NewReferenceRecordValue(r).ToCompletion()
 	} else if o.astIsIdentifier() {
 		return NewReferenceRecordValue(
-			vm.EvaluatePropertyAccessWithIdentifierKey(baseValue, o.Identifier, vm.containedInStrictCode),
+			vm.EvaluatePropertyAccessWithIdentifierKey(baseValue, o.Identifier, true),
 		).ToCompletion()
 	} else if o.astIsPrivateIdentifier() {
 		return NewReferenceRecordValue(
@@ -2043,7 +2017,7 @@ func (s *SuperPropertyExpression) Evaluation(vm *VM) (co CompletionValue) {
 		return rt
 	}
 	return NewReferenceRecordValue(
-		makeSuperPropertyReference(agent, propertyKey.ToReference(), vm.containedInStrictCode),
+		makeSuperPropertyReference(agent, propertyKey.ToReference(), true),
 	).ToCompletion()
 }
 
@@ -2065,7 +2039,7 @@ func (s *SuperPropertyIdentifier) String() string {
 // (spec 13.3.5.2 MakeSuperPropertyReference).
 func (s *SuperPropertyIdentifier) Evaluation(vm *VM) (co CompletionValue) {
 	return NewReferenceRecordValue(
-		makeSuperPropertyReference(vm.agent, &ReferencedName{String: string(s.IdentifierName)}, vm.containedInStrictCode),
+		makeSuperPropertyReference(vm.agent, &ReferencedName{String: string(s.IdentifierName)}, true),
 	).ToCompletion()
 }
 
@@ -3209,25 +3183,17 @@ func (e *ExpressionLogicalExpression) String() string {
 type EqualityOperator int
 
 const (
-	EqualityOperatorEqual EqualityOperator = iota
-	EqualityOperatorNotEqual
-	EqualityOperatorStrictEqual
+	EqualityOperatorStrictEqual EqualityOperator = iota
 	EqualityOperatorStrictNotEqual
 )
 
 var operatorEqualityMap = map[TokenType]EqualityOperator{
-	TEquals:          EqualityOperatorEqual,
-	TNotEquals:       EqualityOperatorNotEqual,
 	TStrictEquals:    EqualityOperatorStrictEqual,
 	TStrictNotEquals: EqualityOperatorStrictNotEqual,
 }
 
 func (e EqualityOperator) String() string {
 	switch e {
-	case EqualityOperatorEqual:
-		return "=="
-	case EqualityOperatorNotEqual:
-		return "!="
 	case EqualityOperatorStrictEqual:
 		return "==="
 	case EqualityOperatorStrictNotEqual:
@@ -3238,8 +3204,6 @@ func (e EqualityOperator) String() string {
 
 // EqualityExpression [In, Yield, Await] :
 // RelationalExpression[?In, ?Yield, ?Await]
-// EqualityExpression[?In, ?Yield, ?Await] == RelationalExpression[?In, ?Yield, ?Await]
-// EqualityExpression[?In, ?Yield, ?Await] != RelationalExpression[?In, ?Yield, ?Await]
 // EqualityExpression[?In, ?Yield, ?Await] ===
 // RelationalExpression[?In, ?Yield, ?Await]
 // EqualityExpression[?In, ?Yield, ?Await] !==
@@ -3266,18 +3230,6 @@ func (e *EqualityExpression) Evaluation(vm *VM) (co CompletionValue) {
 	}
 
 	switch e.Operator {
-	case EqualityOperatorEqual:
-		if b, isAbrupt, rt := ReturnIfAbrupt(IsLooselyEqual(vm.agent, lval, rval), co); isAbrupt {
-			return rt
-		} else {
-			return NewBooleanValue(b).ToCompletion()
-		}
-	case EqualityOperatorNotEqual:
-		if b, isAbrupt, rt := ReturnIfAbrupt(IsLooselyEqual(vm.agent, lval, rval), co); isAbrupt {
-			return rt
-		} else {
-			return NewBooleanValue(!b).ToCompletion()
-		}
 	case EqualityOperatorStrictEqual:
 		return NewBooleanValue(IsStrictlyEqual(lval, rval)).ToCompletion()
 	case EqualityOperatorStrictNotEqual:
@@ -3428,7 +3380,6 @@ type UnaryOperator int
 
 const (
 	UnaryOperatorDelete UnaryOperator = iota
-	UnaryOperatorVoid
 	UnaryOperatorTypeof
 	UnaryOperatorAddition
 	UnaryOperatorSubtraction
@@ -3440,8 +3391,6 @@ func (u UnaryOperator) String() string {
 	switch u {
 	case UnaryOperatorDelete:
 		return "delete"
-	case UnaryOperatorVoid:
-		return "void"
 	case UnaryOperatorTypeof:
 		return "typeof"
 	case UnaryOperatorAddition:
@@ -3494,10 +3443,6 @@ func (u *UnaryExpression) astIsTypeof() bool {
 
 func (u *UnaryExpression) astIsDelete() bool {
 	return u.Operator == UnaryOperatorDelete
-}
-
-func (u *UnaryExpression) astIsVoid() bool {
-	return u.Operator == UnaryOperatorVoid
 }
 
 // spec: 13.5.3.1, 13.5.4.1, 13.5.5.1, 13.5.6.1, 13.5.7.1
@@ -3588,13 +3533,6 @@ func (u *UnaryExpression) Evaluation(vm *VM) (co CompletionValue) {
 		} else {
 			return TrueValue.ToCompletion()
 		}
-	case u.astIsVoid():
-		// 13.5.2.1
-		_, _, isAbrupt, rt := vm.EvalAndGetValue(u.Operand, co)
-		if isAbrupt {
-			return rt
-		}
-		return UndefinedValue.ToCompletion()
 	case u.astIsDelete():
 		// 13.5.1.2
 		refValue, isAbrupt, rt := ReturnIfAbrupt(u.Operand.Evaluation(vm), co)
@@ -3897,8 +3835,6 @@ func (c *CallExpression) String() string {
 
 type Statement interface {
 	ASTNode
-	VarScopedDeclarations() []*VariableDeclaration
-	VarDeclaredNames() []IdentifierName
 	_statement()
 }
 
@@ -3918,159 +3854,6 @@ func StatementAnalyze(s Statement, a AnalyzeQuery) bool {
 	panic("unreachable")
 }
 
-// MARK: - VariableStatement
-
-// VariableStatement [Yield, Await] :
-// - var VariableDeclarationList[+In, ?Yield, ?Await] ;
-type VariableStatement struct {
-	Statement
-	DeclarationList *VariableDeclarationList
-}
-
-var _ Statement = (*VariableStatement)(nil)
-
-func (s *VariableStatement) _statement() {}
-func (s *VariableStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return s.DeclarationList.VarScopedDeclarations()
-}
-
-// BoundNames returns every binding introduced by the variable declaration
-// list, including names nested in destructuring patterns.
-func (s *VariableStatement) BoundNames() (names []IdentifierName) {
-	if s == nil || s.DeclarationList == nil {
-		return
-	}
-	for _, declaration := range s.DeclarationList.Items {
-		if declaration != nil {
-			names = append(names, declaration.BoundNames()...)
-		}
-	}
-	return
-}
-
-func (s *VariableStatement) Evaluation(vm *VM) CompletionValue {
-	return s.DeclarationList.Evaluation(vm)
-}
-
-func (s *VariableStatement) String() string {
-	return "var " + s.DeclarationList.String()
-}
-
-// VariableDeclarationList [In, Yield, Await] :
-// VariableDeclaration[?In, ?Yield, ?Await]
-// VariableDeclarationList[?In, ?Yield, ?Await] , VariableDeclaration[?In, ?Yield, ?Await]
-type VariableDeclarationList struct {
-	Items []*VariableDeclaration
-}
-
-func (v *VariableDeclarationList) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return v.Items
-}
-
-func (v *VariableDeclarationList) Evaluation(vm *VM) (co CompletionValue) {
-	var lastValue Value
-	for _, item := range v.Items {
-		_lastValue, isAbrupt, rt := ReturnIfAbrupt(item.Evaluation(vm), co)
-		if isAbrupt {
-			return rt
-		}
-		lastValue = _lastValue
-	}
-	if lastValue == nil {
-		return UndefinedValue.ToCompletion()
-	}
-	return lastValue.ToCompletion()
-}
-
-func (v *VariableDeclarationList) String() string {
-	var sb string
-	for i, item := range v.Items {
-		if i != 0 {
-			sb += ", "
-		}
-		sb += item.String()
-	}
-	return sb
-}
-
-// VariableDeclaration [In, Yield, Await] :
-// - BindingIdentifier[?Yield, ?Await] Initializer[?In, ?Yield, ?Await] opt
-// - BindingPattern[?Yield, ?Await] Initializer[?In, ?Yield, ?Await]
-type VariableDeclaration struct {
-	BindingIdentifier IdentifierName
-	BindingPattern    *BindingPattern
-	Initializer       Expression
-}
-
-func (v *VariableDeclaration) BoundNames() []IdentifierName {
-	if v.BindingPattern != nil {
-		return v.BindingPattern.BoundNames()
-	}
-	return []IdentifierName{v.BindingIdentifier}
-}
-
-// VariableDeclaration : BindingIdentifier Initializer
-func (v *VariableDeclaration) astHasInitializer() bool {
-	return v.Initializer != nil
-}
-
-func (v *VariableDeclaration) Evaluation(vm *VM) (co CompletionValue) {
-	if v.BindingPattern != nil {
-		Assert(v.Initializer != nil)
-		value, _, isAbrupt, rt := vm.EvalAndGetValue(v.Initializer, co)
-		if isAbrupt {
-			return rt
-		}
-		_, isAbrupt, rt = ReturnIfAbrupt(v.BindingPattern.BindingInitialization(vm, value, nil), co)
-		if isAbrupt {
-			return rt
-		}
-		return UndefinedValue.ToCompletion()
-	}
-	if !v.astHasInitializer() {
-		return UndefinedValue.ToCompletion()
-	} else {
-		bindingId := v.BindingIdentifier
-		lhs := vm.agent.ResolveBinding(bindingId, nil, false)
-		var value Value
-		if IsAnonymousFunctionDefinition(v.Initializer) {
-			var isAbrupt bool
-			var rt CompletionValue
-			value, isAbrupt, rt = ReturnIfAbrupt(
-				EvaluateNamedExpression(vm, v.Initializer, NewStringPropertyKey(bindingId)),
-				co,
-			)
-			if isAbrupt {
-				return rt
-			}
-		} else {
-			v, _, isAbrupt, rt := vm.EvalAndGetValue(v.Initializer, co)
-			value = v
-			if isAbrupt {
-				return rt
-			}
-		}
-		_, isAbrupt, rt := ReturnIfAbrupt(lhs.PutValue(vm.agent, value), co)
-		if isAbrupt {
-			return rt
-		}
-	}
-
-	// return EMPTY
-	return UndefinedValue.ToCompletion()
-}
-
-func (v *VariableDeclaration) String() string {
-	name := string(v.BindingIdentifier)
-	if v.BindingPattern != nil {
-		name = v.BindingPattern.String()
-	}
-	if v.Initializer != nil {
-		return name + " = " + v.Initializer.String()
-	}
-	return name
-}
-
 // MARK: - EmptyStatement
 
 type StatementEmpty struct {
@@ -4080,10 +3863,6 @@ type StatementEmpty struct {
 func (s *StatementEmpty) _statement() {}
 
 var _ Statement = (*StatementEmpty)(nil)
-
-func (s *StatementEmpty) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return l
-}
 
 func (s *StatementEmpty) Evaluation(vm *VM) (co CompletionValue) {
 	return
@@ -4169,17 +3948,6 @@ func (t *TryStatement) _statement() {}
 
 var _ Statement = (*TryStatement)(nil)
 
-func (t *TryStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	l = append(l, t.TryBlock.StatementList.VarScopedDeclarations()...)
-	if t.Catch != nil && t.Catch.CatchBlock != nil {
-		l = append(l, t.Catch.CatchBlock.StatementList.VarScopedDeclarations()...)
-	}
-	if t.FinallyBlock != nil {
-		l = append(l, t.FinallyBlock.StatementList.VarScopedDeclarations()...)
-	}
-	return
-}
-
 func (t *TryStatement) astHasCatch() bool {
 	return t.Catch != nil
 }
@@ -4241,18 +4009,6 @@ func (t *TryStatement) String() string {
 	return sb
 }
 
-// MARK: - DebuggerStatement
-
-type StatementDebugger struct {
-	Statement
-}
-
-var _ Statement = (*StatementDebugger)(nil)
-
-func (s *StatementDebugger) String() string {
-	return "debugger"
-}
-
 // MARK: - ExpressionStatement
 
 type StatementExpression struct {
@@ -4261,10 +4017,6 @@ type StatementExpression struct {
 }
 
 var _ Statement = (*StatementExpression)(nil)
-
-func (s *StatementExpression) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return
-}
 
 func (s *StatementExpression) Evaluation(vm *VM) CompletionValue {
 	result := s.Expression.Evaluation(vm)
@@ -4294,14 +4046,6 @@ func (b *BreakableStatement) astIsIteration() bool {
 	return b.IterationStatement != nil
 }
 
-func (b *BreakableStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	if b.astIsIteration() {
-		return b.IterationStatement.VarScopedDeclarations()
-	} else {
-		return b.SwitchStatement.VarScopedDeclarations()
-	}
-}
-
 func (b *BreakableStatement) Evaluation(vm *VM) CompletionValue {
 	if b.astIsIteration() {
 		return b.IterationStatement.Evaluation(vm)
@@ -4324,10 +4068,6 @@ type ThrowStatement struct {
 }
 
 var _ RuntimeSemanticsEvaluation = (*ThrowStatement)(nil)
-
-func (s *ThrowStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return nil
-}
 
 func (s *ThrowStatement) Evaluation(vm *VM) (co CompletionValue) {
 	exprValue, _, isAbrupt, rt := vm.EvalAndGetValue(s.Expression, co)
@@ -4361,7 +4101,6 @@ const (
 // - StatementList[?Yield, ?Await, +Return] opt
 type FunctionBody struct {
 	StatementList StatementList
-	Strict        bool
 	Type          FunctionType
 }
 
@@ -4384,14 +4123,6 @@ func (f *FunctionBody) EvaluateBody(agent *Agent, function *ECMAScriptFunction, 
 	panic("unreachable")
 }
 
-func (f *FunctionBody) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return f.StatementList.VarScopedDeclarations()
-}
-
-func (f *FunctionBody) VarDeclaredNames() (l []IdentifierName) {
-	return f.StatementList.VarDeclaredNames()
-}
-
 func (f *FunctionBody) LexicallyDeclaredNames() (l []IdentifierName) {
 	return f.StatementList.TopLevelLexicallyDeclaredNames()
 }
@@ -4404,10 +4135,6 @@ func (f *FunctionBody) Evaluation(vm *VM) CompletionValue {
 
 func (f *FunctionBody) String() string {
 	return f.StatementList.String()
-}
-
-func (f *FunctionBody) FunctionBodyContainsUseStrict() bool {
-	return f.StatementList.ContainsDirective("use strict")
 }
 
 // MARK: - FormalParameters
@@ -4979,15 +4706,6 @@ type IfStatement struct {
 
 var _ Statement = (*IfStatement)(nil)
 
-func (s *IfStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	l = append(l, s.Consequent.VarScopedDeclarations()...)
-	if s.Alternate != nil {
-		l = append(l, s.Alternate.VarScopedDeclarations()...)
-		return
-	}
-	return
-}
-
 func (s *IfStatement) astHasElse() bool {
 	return s.Alternate != nil
 }
@@ -5070,19 +4788,6 @@ func (s *SwitchStatement) String() string {
 	sb += " " + s.Expression.String() + " \n"
 	sb += s.CaseBlock.String()
 	return sb
-}
-
-func (s *SwitchStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	for _, clause := range s.CaseBlock.CaseClauses {
-		l = append(l, clause.StatementList.VarScopedDeclarations()...)
-	}
-	if s.CaseBlock.DefaultClause != nil {
-		l = append(l, s.CaseBlock.DefaultClause.StatementList.VarScopedDeclarations()...)
-	}
-	for _, clause := range s.CaseBlock.CaseClausesAfterDefault {
-		l = append(l, clause.StatementList.VarScopedDeclarations()...)
-	}
-	return
 }
 
 // CaseBlock [Yield, Await, Return] :
@@ -5307,7 +5012,6 @@ func (d *DefaultClause) String() string {
 // MARK: - IterationStatement
 
 type IterationStatement interface {
-	VarScopedDeclarations() []*VariableDeclaration
 	Statement
 }
 
@@ -5325,10 +5029,6 @@ var (
 	_ IterationStatement                  = (*WhileStatement)(nil)
 	_ RuntimeSemanticsWhileLoopEvaluation = (*WhileStatement)(nil)
 )
-
-func (s *WhileStatement) VarScopedDeclarations() []*VariableDeclaration {
-	return s.Body.VarScopedDeclarations()
-}
 
 func (s *WhileStatement) Evaluation(vm *VM) CompletionValue {
 	var labelSet []string
@@ -5364,70 +5064,10 @@ func (s *WhileStatement) String() string {
 	return sb
 }
 
-// MARK: - DoWhileStatement
-
-type StatementDoWhile struct {
-	IterationStatement
-	Condition Expression
-	Body      Statement
-}
-
-var _ IterationStatement = (*StatementDoWhile)(nil)
-
-func (s *StatementDoWhile) VarScopedDeclarations() []*VariableDeclaration {
-	return s.Body.VarScopedDeclarations()
-}
-
-func (s *StatementDoWhile) Evaluation(vm *VM) CompletionValue {
-	return s.DoWhileLoopEvaluation(vm, nil)
-}
-
-// DoWhileLoopEvaluation
-// spec: 14.7.2.2
-func (s *StatementDoWhile) DoWhileLoopEvaluation(vm *VM, labelSet LabelSet) (co CompletionValue) {
-	var value Value = UndefinedValue
-	for {
-		result := s.Body.Evaluation(vm)
-		if !LoopContinues(result, labelSet) {
-			return loopResult(result, value, labelSet)
-		}
-		if result.value != nil {
-			value = result.value
-		}
-		condition, _, isAbrupt, rt := vm.EvalAndGetValue(s.Condition, co)
-		if isAbrupt {
-			return rt
-		}
-		if !condition.ToBoolean() {
-			return value.ToCompletion()
-		}
-	}
-}
-
-func (s *StatementDoWhile) String() string {
-	sb := "DoWhile"
-	sb += " " + s.Condition.String() + " \n"
-	sb += s.Body.String()
-	return sb
-}
-
 // MARK: - ForStatement
 
 type ForStatementInitializer interface {
 	ASTNode
-}
-
-type ForStatementInitializerVariable struct {
-	ForStatementInitializer
-	VariableStatement *VariableStatement
-}
-
-func (f *ForStatementInitializerVariable) String() string {
-	return f.VariableStatement.String()
-}
-
-func (f *ForStatementInitializerVariable) Evaluation(vm *VM) CompletionValue {
-	return f.VariableStatement.Evaluation(vm)
 }
 
 type ForStatementInitializerLexicalDeclaration struct {
@@ -5452,23 +5092,6 @@ type ForStatement struct {
 	Body        Statement
 }
 
-func (s *ForStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	if s.Initializer != nil {
-		if varStatement, ok := s.Initializer.(*ForStatementInitializerVariable); ok {
-			l = append(l, varStatement.VariableStatement.DeclarationList.VarScopedDeclarations()...)
-		}
-	}
-	l = append(l, s.Body.VarScopedDeclarations()...)
-	return
-}
-
-// isVariableDeclarationList identifies
-// ForStatement : for ( var VariableDeclarationList ; Expression opt ; Expression opt ) Statement
-func (s *ForStatement) isVariableDeclarationList() bool {
-	_, ok := s.Initializer.(*ForStatementInitializerVariable)
-	return ok
-}
-
 func (s *ForStatement) isLexicalDeclaration() bool {
 	_, ok := s.Initializer.(*ForStatementInitializerLexicalDeclaration)
 	return ok
@@ -5481,19 +5104,7 @@ func (s *ForStatement) ForLoopEvaluation(vm *VM) (co CompletionValue) {
 }
 
 func (s *ForStatement) forLoopEvaluation(vm *VM, labelSet LabelSet) (co CompletionValue) {
-	if s.isVariableDeclarationList() {
-		s.Initializer.Evaluation(vm)
-		var test Expression
-		if s.Condition != nil {
-			test = s.Condition
-		}
-		var increment Expression
-		if s.Increment != nil {
-			increment = s.Increment
-		}
-		var perIterationBindings []string
-		return vm.ForBodyEvaluation(test, increment, s.Body, perIterationBindings, labelSet)
-	} else if s.isLexicalDeclaration() {
+	if s.isLexicalDeclaration() {
 		initializer := s.Initializer.(*ForStatementInitializerLexicalDeclaration).LexicalDeclaration
 		oldEnv := vm.RunningLexicalEnvironment()
 		loopEnv := NewDeclarativeEnvironment(oldEnv)
@@ -5522,23 +5133,22 @@ func (s *ForStatement) forLoopEvaluation(vm *VM, labelSet LabelSet) (co Completi
 			perIterationBindings,
 			labelSet,
 		)
-	} else {
-		if s.Initializer != nil {
-			_, _, isAbrupt, rt := vm.EvalAndGetValue(s.Initializer, co)
-			if isAbrupt {
-				return rt
-			}
-		}
-		var test Expression
-		if s.Condition != nil {
-			test = s.Condition
-		}
-		var increment Expression
-		if s.Increment != nil {
-			increment = s.Increment
-		}
-		return vm.ForBodyEvaluation(test, increment, s.Body, []string{}, labelSet)
 	}
+	if s.Initializer != nil {
+		_, _, isAbrupt, rt := vm.EvalAndGetValue(s.Initializer, co)
+		if isAbrupt {
+			return rt
+		}
+	}
+	var test Expression
+	if s.Condition != nil {
+		test = s.Condition
+	}
+	var increment Expression
+	if s.Increment != nil {
+		increment = s.Increment
+	}
+	return vm.ForBodyEvaluation(test, increment, s.Body, []string{}, labelSet)
 }
 
 func (s *ForStatement) Evaluation(vm *VM) CompletionValue {
@@ -5561,30 +5171,11 @@ func (s *ForStatement) String() string {
 	return sb
 }
 
-// MARK: - ForInOfStatement
+// MARK: - ForOfStatement
 
-type ForInOfStatementType int
-
-const (
-	ForInOfStatementTypeIn ForInOfStatementType = iota
-	ForInOfStatementTypeOf
-)
-
-// ForInOfStatement [Yield, Await, GetLastValue] :
-// - for ( [lookahead ≠ let [] LeftHandSideExpression[?Yield, ?Await] in
-//   - Expression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?GetLastValue]
-//
-// - for ( var ForBinding[?Yield, ?Await] in Expression[+In, ?Yield, ?Await] )
-//   - Statement[?Yield, ?Await, ?GetLastValue]
-//
-// - for ( ForDeclaration[?Yield, ?Await] in Expression[+In, ?Yield, ?Await] )
-//   - Statement[?Yield, ?Await, ?GetLastValue]
-//
+// ForOfStatement [Yield, Await, GetLastValue] :
 // - for ( [lookahead ∉ { let, async of}] LeftHandSideExpression[?Yield, ?Await] of
 //   - AssignmentExpression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?GetLastValue]
-//
-// - for ( var ForBinding[?Yield, ?Await] of AssignmentExpression[+In, ?Yield, ?Await]
-//   - ) Statement[?Yield, ?Await, ?GetLastValue]
 //
 // - for ( ForDeclaration[?Yield, ?Await] of AssignmentExpression[+In, ?Yield, ?Await]
 //   - ) Statement[?Yield, ?Await, ?GetLastValue]
@@ -5592,46 +5183,21 @@ const (
 // - [+Await] for await ( [lookahead ≠ let] LeftHandSideExpression[?Yield, ?Await] of
 //   - AssignmentExpression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?GetLastValue]
 //
-// - [+Await] for await ( var ForBinding[?Yield, ?Await] of
-//   - AssignmentExpression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?GetLastValue]
-//
 // - [+Await] for await ( ForDeclaration[?Yield, ?Await] of
 //   - AssignmentExpression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?GetLastValue]
-type ForInOfStatement struct {
+type ForOfStatement struct {
 	IterationStatement
-	Type        ForInOfStatementType
 	IsAwait     bool
 	Body        Statement
-	isVar       bool
-	Initializer *ForInOfStatementInitializer
-	// Expression is Expression, LeftHandSideExpression or AssignmentExpression
-	Expression Expression
+	Initializer *ForOfStatementInitializer
+	Expression  Expression
 }
 
-var _ RuntimeSemanticsForInOfLoopEvaluation = (*ForInOfStatement)(nil)
+var _ RuntimeSemanticsForOfLoopEvaluation = (*ForOfStatement)(nil)
 
-func (f *ForInOfStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	if f.Initializer.ForBinding != nil {
-		l = append(l, &VariableDeclaration{
-			BindingIdentifier: f.Initializer.ForBinding.BindingIdentifier,
-			BindingPattern:    f.Initializer.ForBinding.BindingPattern,
-		})
-	}
-	l = append(l, f.Body.VarScopedDeclarations()...)
-	return
-}
-
-func (f *ForInOfStatement) BoundNames() (l []IdentifierName) {
-	if f.Initializer.ForBinding != nil {
-		l = append(l, f.Initializer.ForBinding.BoundNames()...)
-		l = append(l, f.Body.VarDeclaredNames()...)
-	}
-	return
-}
-
-func (f *ForInOfStatement) Evaluation(vm *VM) (co CompletionValue) {
+func (f *ForOfStatement) Evaluation(vm *VM) (co CompletionValue) {
 	var labelSet []string
-	result := f.ForInOfLoopEvaluation(vm, labelSet)
+	result := f.ForOfLoopEvaluation(vm, labelSet)
 	if result.t == CompletionTypeBreak && result.target == "" {
 		result.t = CompletionTypeNormal
 		result.target = ""
@@ -5647,145 +5213,70 @@ func (f *ForInOfStatement) Evaluation(vm *VM) (co CompletionValue) {
 	return
 }
 
-func (f *ForInOfStatement) astIsLeftHandSideExpression() bool {
-	return f.Initializer.LeftHandSideExpression != nil
-}
-
-func (f *ForInOfStatement) astIsIn() bool {
-	return f.Type == ForInOfStatementTypeIn
-}
-
-func (f *ForInOfStatement) astIsOf() bool {
-	return f.Type == ForInOfStatementTypeOf
-}
-
-func (f *ForInOfStatement) astIsForDeclaration() bool {
+func (f *ForOfStatement) astIsForDeclaration() bool {
 	return f.Initializer.ForDeclaration != nil
 }
 
-func (f *ForInOfStatement) astIsVarForBinding() bool {
-	return f.Initializer.ForBinding != nil
-}
-
-// ForInOfLoopEvaluation
+// ForOfLoopEvaluation
 // spec: 14.7.5.5
-func (f *ForInOfStatement) ForInOfLoopEvaluation(vm *VM, labelSet []string) (co CompletionValue) {
+func (f *ForOfStatement) ForOfLoopEvaluation(vm *VM, labelSet []string) (co CompletionValue) {
 	kind := IteratorKindSync
-	iterationKind := ForInOfIterationKindIterate
-	if f.astIsIn() {
-		iterationKind = ForInOfIterationKindEnumerate
-	} else if f.IsAwait {
+	if f.IsAwait {
 		kind = IteratorKindAsync
-		iterationKind = ForInOfIterationKindAsyncIterate
 	}
 	if f.astIsForDeclaration() {
 		forDeclaration := f.Initializer.ForDeclaration
-		if f.astIsOf() {
-			keyResult, isAbrupt, rt := ReturnIfAbrupt(
-				vm.ForInOfHeadEvaluation(
-					forDeclaration.BoundNames(),
-					f.Expression,
-					iterationKind,
-				),
-				co)
-			if isAbrupt {
-				return rt
-			}
-			return vm.ForInOfBodyEvaluation(
-				forDeclaration,
-				f.Body,
-				keyResult,
-				iterationKind,
-				ForInOfLhsKindLexicalBinding,
-				labelSet,
-				kind,
-			)
-		} else {
-			// for in
-			keyResult, isAbrupt, rt := ReturnIfAbrupt(
-				vm.ForInOfHeadEvaluation(
-					forDeclaration.BoundNames(),
-					f.Expression,
-					ForInOfIterationKindEnumerate,
-				), co)
-			if isAbrupt {
-				return rt
-			}
-			return vm.ForInOfBodyEvaluation(
-				forDeclaration,
-				f.Body,
-				keyResult,
-				ForInOfIterationKindEnumerate,
-				ForInOfLhsKindLexicalBinding,
-				labelSet,
-				kind,
-			)
-		}
-	} else if f.astIsVarForBinding() {
 		keyResult, isAbrupt, rt := ReturnIfAbrupt(
-			vm.ForInOfHeadEvaluation(
-				[]string{},
+			vm.ForOfHeadEvaluation(
+				forDeclaration.BoundNames(),
 				f.Expression,
-				iterationKind,
-			), co)
+				kind,
+			),
+			co)
 		if isAbrupt {
 			return rt
 		}
-		return vm.ForInOfBodyEvaluation(
-			f.Initializer.ForBinding,
+		return vm.ForOfBodyEvaluation(
+			forDeclaration,
 			f.Body,
 			keyResult,
-			iterationKind,
-			ForInOfLhsKindVarBinding,
+			ForOfLhsKindLexicalBinding,
 			labelSet,
 			kind,
 		)
 	}
 
 	keyResult, isAbrupt, rt := ReturnIfAbrupt(
-		vm.ForInOfHeadEvaluation(
+		vm.ForOfHeadEvaluation(
 			[]string{},
 			f.Expression,
-			iterationKind,
+			kind,
 		),
 		co,
 	)
 	if isAbrupt {
 		return rt
 	}
-	return vm.ForInOfBodyEvaluation(
+	return vm.ForOfBodyEvaluation(
 		f.Initializer.LeftHandSideExpression,
 		f.Body,
 		keyResult,
-		iterationKind,
-		ForInOfLhsKindAssignment,
+		ForOfLhsKindAssignment,
 		labelSet,
 		kind,
 	)
 }
 
-type ForInOfIterationKind int
+type ForOfLhsKind int
 
 const (
-	ForInOfIterationKindEnumerate ForInOfIterationKind = iota
-	ForInOfIterationKindIterate
-	ForInOfIterationKindAsyncIterate
+	ForOfLhsKindAssignment ForOfLhsKind = iota
+	ForOfLhsKindLexicalBinding
 )
 
-type ForInOfLhsKind int
-
-const (
-	ForInOfLhsKindAssignment ForInOfLhsKind = iota
-	ForInOfLhsKindVarBinding
-	ForInOfLhsKindLexicalBinding
-)
-
-func (f *ForInOfStatement) IsDestructuring() bool {
+func (f *ForOfStatement) IsDestructuring() bool {
 	if f.Initializer == nil {
 		return false
-	}
-	if f.Initializer.ForBinding != nil {
-		return f.Initializer.ForBinding.BindingPattern != nil
 	}
 	if f.Initializer.ForDeclaration != nil {
 		return f.Initializer.ForDeclaration.ForBinding.BindingPattern != nil
@@ -5798,40 +5289,27 @@ func (f *ForInOfStatement) IsDestructuring() bool {
 	return isArray || isObject
 }
 
-func (f *ForInOfStatement) String() string {
-	s := "ForInOfStatement "
+func (f *ForOfStatement) String() string {
+	s := "ForOfStatement "
 	if f.IsAwait {
 		s += "await "
 	}
-	s += f.Initializer.String() + " "
-	if f.Type == ForInOfStatementTypeIn {
-		s += "In "
-	} else {
-		s += "Of "
-	}
+	s += f.Initializer.String() + " Of "
 	s += f.Expression.String() + " " + f.Body.String()
 	return s
 }
 
-// ForInOfStatementInitializer Enum
-type ForInOfStatementInitializer struct {
-	// LeftHandSideExpression [Yield, Await] :
-	// - NewExpression[?Yield, ?Await]
-	// - CallExpression[?Yield, ?Await]
-	// - OptionalExpression[?Yield, ?Await]
+// ForOfStatementInitializer Enum
+type ForOfStatementInitializer struct {
 	LeftHandSideExpression Expression
-	ForBinding             *ForBinding
 	ForDeclaration         *ForDeclaration
 }
 
-func (f *ForInOfStatementInitializer) String() string {
-	if f.ForBinding != nil {
-		return f.ForBinding.String()
-	} else if f.ForDeclaration != nil {
+func (f *ForOfStatementInitializer) String() string {
+	if f.ForDeclaration != nil {
 		return f.ForDeclaration.String()
-	} else {
-		return f.LeftHandSideExpression.String()
 	}
+	return f.LeftHandSideExpression.String()
 }
 
 // ForBinding [Yield, Await] :
@@ -5914,14 +5392,6 @@ type LabelledStatement struct {
 
 func (s *LabelledStatement) _statement() {}
 
-func (s *LabelledStatement) VarScopedDeclarations() []*VariableDeclaration {
-	return s.Item.VarScopedDeclarations()
-}
-
-func (s *LabelledStatement) VarDeclaredNames() []IdentifierName {
-	return s.Item.VarDeclaredNames()
-}
-
 func (s *LabelledStatement) Evaluation(vm *VM) CompletionValue {
 	return s.labelledEvaluation(vm, nil)
 }
@@ -5959,12 +5429,10 @@ func evaluateIterationWithLabels(vm *VM, iteration IterationStatement, labelSet 
 	switch statement := iteration.(type) {
 	case *WhileStatement:
 		return statement.WhileLoopEvaluation(vm, labelSet)
-	case *StatementDoWhile:
-		return statement.DoWhileLoopEvaluation(vm, labelSet)
 	case *ForStatement:
 		return statement.forLoopEvaluation(vm, labelSet)
-	case *ForInOfStatement:
-		return statement.ForInOfLoopEvaluation(vm, labelSet)
+	case *ForOfStatement:
+		return statement.ForOfLoopEvaluation(vm, labelSet)
 	default:
 		panic("unknown iteration statement")
 	}
@@ -5981,14 +5449,6 @@ type BreakStatement struct {
 }
 
 var _ RuntimeSemanticsEvaluation = (*BreakStatement)(nil)
-
-func (s *BreakStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return nil
-}
-
-func (s *BreakStatement) VarDeclaredNames() []IdentifierName {
-	return nil
-}
 
 func (s *BreakStatement) astHasIdentifier() bool {
 	return s.Label != ""
@@ -6022,14 +5482,6 @@ type StatementContinue struct {
 
 func (s *StatementContinue) _statement() {}
 
-func (s *StatementContinue) VarScopedDeclarations() []*VariableDeclaration {
-	return nil
-}
-
-func (s *StatementContinue) VarDeclaredNames() []IdentifierName {
-	return nil
-}
-
 func (s *StatementContinue) Evaluation(vm *VM) (co CompletionValue) {
 	co.t = CompletionTypeContinue
 	co.target = string(s.Label)
@@ -6051,10 +5503,6 @@ func (s *StatementContinue) String() string {
 type ReturnStatement struct {
 	Statement
 	Expression Expression
-}
-
-func (s *ReturnStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return nil
 }
 
 // Evaluation
@@ -6912,8 +6360,7 @@ func (c *ClassElementFieldDefinition) ClassFieldDefinitionEvaluation(vm *VM, hom
 					},
 				},
 			},
-			Strict: true,
-			Type:   FunctionTypeNormal,
+			Type: FunctionTypeNormal,
 		}
 		initializer = OrdinaryFunctionCreate(
 			agent,
@@ -7175,11 +6622,6 @@ func (f *FunctionDeclaration) BoundNames() (l []IdentifierName) {
 	return
 }
 
-// 15.2.2
-func (f *FunctionDeclaration) functionBodyContainsUseStrict() bool {
-	return f.Body.StatementList.ContainsDirective("use strict")
-}
-
 // 15.2.4
 func (f *FunctionDeclaration) instantiateOrdinaryFunctionObject(agent *Agent, env EnvironmentRecord, privateEnv *PrivateEnvironment) ObjectType {
 	realm := agent.CurrentRealm()
@@ -7221,13 +6663,6 @@ type BlockStatement struct {
 }
 
 func (b *BlockStatement) _statement() {}
-func (b *BlockStatement) VarScopedDeclarations() []*VariableDeclaration {
-	return b.Block.StatementList.VarScopedDeclarations()
-}
-
-func (b *BlockStatement) VarDeclaredNames() []IdentifierName {
-	return b.Block.StatementList.VarDeclaredNames()
-}
 
 func (b *BlockStatement) Evaluation(vm *VM) CompletionValue {
 	return b.Block.Evaluation(vm)
@@ -7295,20 +6730,6 @@ func (s StatementList) LexicallyDeclaredNames() (l []IdentifierName) {
 	return
 }
 
-func (s StatementList) VarScopedDeclarations() (l []*VariableDeclaration) {
-	for _, item := range s {
-		l = append(l, item.VarScopedDeclarations()...)
-	}
-	return
-}
-
-func (s StatementList) VarDeclaredNames() (l []IdentifierName) {
-	for _, item := range s {
-		l = append(l, item.VarDeclaredNames()...)
-	}
-	return
-}
-
 func (s StatementList) HoistableDeclarations() (declarations []DeclarationHoistable) {
 	for _, item := range s {
 		declarationItem, ok := item.(*StatementListItemDeclaration)
@@ -7334,32 +6755,6 @@ func (s StatementList) LexicalDeclarations() (declarations []Declaration) {
 		}
 	}
 	return declarations
-}
-
-func (s StatementList) ContainsDirective(directive string) bool {
-	for _, item := range s {
-		if !StatementListItemAnalyze(item, AnalyzeQueryIsStringLiteral) {
-			break
-		}
-		statementItem := item.(*StatementListItemStatement).Statement
-		statementExpression := statementItem.(*StatementExpression).Expression
-		var literal *StringLiteral
-		switch expression := statementExpression.(type) {
-		case *StringLiteral:
-			literal = expression
-		case *ExpressionPrimary:
-			literal = expression.PrimaryExpression.(Literal).(*StringLiteral)
-		default:
-			break
-		}
-		if literal == nil {
-			break
-		}
-		if literal.Value == directive {
-			return true
-		}
-	}
-	return false
 }
 
 func (s StatementList) Evaluation(vm *VM) CompletionValue {
@@ -7395,8 +6790,6 @@ func (s StatementList) String() string {
 // - Declaration[?Yield, ?Await]
 type StatementListItem interface {
 	ASTNode
-	VarScopedDeclarations() []*VariableDeclaration
-	VarDeclaredNames() []IdentifierName
 	LexicallyDeclaredNames() []IdentifierName
 	StaticSemanticsLexicallyScopedDeclarations
 }
@@ -7433,18 +6826,6 @@ func (s *StatementListItemStatement) LexicallyDeclaredNames() []IdentifierName {
 	return nil
 }
 
-func (s *StatementListItemStatement) VarDeclaredNames() (l []IdentifierName) {
-	return s.Statement.VarDeclaredNames()
-}
-
-func (s *StatementListItemStatement) VarScopedDeclarations() (l []*VariableDeclaration) {
-	vars := s.Statement.VarScopedDeclarations()
-	if vars == nil {
-		return
-	}
-	return vars
-}
-
 func (s *StatementListItemStatement) Evaluation(vm *VM) CompletionValue {
 	return s.Statement.Evaluation(vm)
 }
@@ -7467,17 +6848,6 @@ func (s *StatementListItemDeclaration) TopLevelLexicallyDeclaredNames() (l []Ide
 	default:
 		return nil
 	}
-}
-
-func (s *StatementListItemDeclaration) VarDeclaredNames() (l []IdentifierName) {
-	if _, ok := s.Declaration.(DeclarationHoistable); ok {
-		return s.Declaration.BoundNames()
-	}
-	return nil
-}
-
-func (s *StatementListItemDeclaration) VarScopedDeclarations() (l []*VariableDeclaration) {
-	return nil
 }
 
 func (s *StatementListItemDeclaration) LexicallyDeclaredNames() []IdentifierName {
@@ -7520,10 +6890,6 @@ func (s *Script) Evaluation(vm *VM) CompletionValue {
 
 func (s *Script) String() string {
 	return s.StatementList.String()
-}
-
-func (s *Script) IsStrict() bool {
-	return s.StatementList.ContainsDirective("use strict")
 }
 
 // MARK: - Module
@@ -7629,24 +6995,6 @@ func (m ModuleItemList) moduleRequests() (l []string) {
 	return
 }
 
-func (m ModuleItemList) VarScopedDeclarations() (l []*VariableDeclaration) {
-	for _, item := range m {
-		switch stmt := item.(type) {
-		case *ModuleItemStatementListItem:
-			l = append(l, stmt.StatementListItem.VarScopedDeclarations()...)
-		case *ModuleItemExportDeclaration:
-			if stmt.VariableStatement != nil {
-				l = append(l, stmt.VariableStatement.VarScopedDeclarations()...)
-			}
-		case *ModuleItemImportDeclaration:
-			continue
-		default:
-			panic("ModuleItemList.VarScopedDeclarations: unknown module item")
-		}
-	}
-	return
-}
-
 // MARK: - ModuleItem
 
 // ModuleItem :
@@ -7700,7 +7048,6 @@ func (m *ModuleItemImportDeclaration) String() string {
 // ExportDeclaration :
 //   - export ExportFromClause FromClause ;
 //   - export NamedExports ;
-//   - export VariableStatement[~Yield, +Await]
 //   - export Declaration[~Yield, +Await]
 //   - export default HoistableDeclaration[~Yield, +Await, +Default]
 //   - export default ClassDeclaration[~Yield, +Await, +Default]
@@ -7710,7 +7057,6 @@ type ModuleItemExportDeclaration struct {
 	ExportFrom                  *ExportFrom
 	NamedExports                *NamedExports
 	Declaration                 Declaration
-	VariableStatement           *VariableStatement
 	DefaultHoistableDeclaration DeclarationHoistable
 	DefaultClassDeclaration     *ClassDeclaration
 	DefaultExpression           Expression
@@ -7732,8 +7078,6 @@ func (m *ModuleItemExportDeclaration) Evaluation(vm *VM) (co CompletionValue) {
 		return
 	case m.Declaration != nil:
 		return m.Declaration.Evaluation(vm)
-	case m.VariableStatement != nil:
-		return m.VariableStatement.Evaluation(vm)
 	case m.DefaultHoistableDeclaration != nil:
 		return m.DefaultHoistableDeclaration.Evaluation(vm)
 	case m.DefaultClassDeclaration != nil:
@@ -7783,8 +7127,6 @@ func (m *ModuleItemExportDeclaration) String() string {
 		return "export " + m.NamedExports.String() + ";"
 	case m.Declaration != nil:
 		return "export " + m.Declaration.String()
-	case m.VariableStatement != nil:
-		return "export " + m.VariableStatement.String() + ";"
 	case m.DefaultHoistableDeclaration != nil:
 		return "export default " + m.DefaultHoistableDeclaration.String()
 	case m.DefaultClassDeclaration != nil:
@@ -7812,8 +7154,6 @@ func (m *ModuleItemExportDeclaration) exportEntries() (l []ExportEntry) {
 		return m.NamedExports.exportEntriesForModule("")
 	case m.Declaration != nil:
 		return localExportEntries(moduleDeclarationBoundNames(m.Declaration))
-	case m.VariableStatement != nil:
-		return localExportEntries(m.VariableStatement.BoundNames())
 	case m.DefaultHoistableDeclaration != nil:
 		return []ExportEntry{{
 			ExportName: "default",
@@ -7841,8 +7181,6 @@ func (m *ModuleItemExportDeclaration) BoundNames() []IdentifierName {
 		return nil
 	case m.Declaration != nil:
 		return moduleDeclarationBoundNames(m.Declaration)
-	case m.VariableStatement != nil:
-		return m.VariableStatement.BoundNames()
 	case m.DefaultHoistableDeclaration != nil:
 		return defaultExportBoundNames(moduleDeclarationBoundNames(m.DefaultHoistableDeclaration))
 	case m.DefaultClassDeclaration != nil:

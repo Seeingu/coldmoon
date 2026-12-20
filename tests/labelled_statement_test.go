@@ -28,15 +28,3 @@ first: second: for (let i = 0; i < 3; i++) {
 assertEqual(nestedLabels, 3, "nested labels are passed to the iteration");
 `)
 }
-
-func TestDoWhileEvaluationHandlesContinueAndBreak(t *testing.T) {
-	testSource(t, `
-let value = 0;
-do {
-  value++;
-  if (value < 3) continue;
-  break;
-} while (true);
-assertEqual(value, 3);
-`)
-}

@@ -1044,7 +1044,7 @@ func TestRunCheckRejectsKnownInvalidSyntaxWithoutPanicking(t *testing.T) {
 		"if (true)",
 		"if (true) {} else",
 		"while (true)",
-		"for (value in source)",
+		"for (value of source)",
 		"label:",
 	} {
 		t.Run(sourceText, func(t *testing.T) {
@@ -1140,13 +1140,13 @@ func TestRunREPLContinuesAfterLexicalRedeclaration(t *testing.T) {
 	}
 }
 
-func TestRunREPLContinuesAfterVarLexicalCollision(t *testing.T) {
+func TestRunREPLContinuesAfterLexicalCollision(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	exitCode := Run(Invocation{
 		Argv:       []string{"/tmp/coldmoon", "-i"},
 		Cwd:        t.TempDir(),
-		Stdin:      strings.NewReader("let value = 1\nvar value\n3\n.exit\n"),
+		Stdin:      strings.NewReader("let value = 1\nconst value = 2\n3\n.exit\n"),
 		Stdout:     &stdout,
 		Stderr:     &stderr,
 		StdinIsTTY: false,
@@ -1221,12 +1221,16 @@ func TestRunCheckRejectsDeclarationEarlyErrors(t *testing.T) {
 			arguments: []string{"--check", "-e", "const value;"},
 		},
 		{
-			name:      "missing var declaration",
-			arguments: []string{"--check", "-e", "var;"},
+			name:      "missing let declaration",
+			arguments: []string{"--check", "-e", "let;"},
 		},
 		{
-			name:      "lexical and var collision",
-			arguments: []string{"--check", "-e", "let value; var value;"},
+			name:      "disabled var declaration",
+			arguments: []string{"--check", "-e", "var value = 1;"},
+		},
+		{
+			name:      "disabled loose equality",
+			arguments: []string{"--check", "-e", "1 == 1;"},
 		},
 		{
 			name:      "duplicate module lexical declaration",

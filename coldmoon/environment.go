@@ -13,7 +13,6 @@ type EnvironmentRecord interface {
 	DeleteBinding(name string) bool
 	HasThisBinding() bool
 	HasSuperBinding() bool
-	WithBaseObject() ObjectType
 	GetThisBinding() Value
 }
 

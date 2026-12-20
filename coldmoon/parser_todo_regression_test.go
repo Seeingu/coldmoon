@@ -186,10 +186,10 @@ func TestParserBuildsBindingPatterns(t *testing.T) {
 		t.Fatal("rest binding pattern has the wrong AST type")
 	}
 
-	variableScript := NewParser("var [first, second] = pair;", ParserContext{}).Parse()
-	variableStatement := variableScript.StatementList[0].(*StatementListItemStatement).Statement.(*VariableStatement)
-	if variableStatement.DeclarationList.Items[0].BindingPattern.ArrayBindingPattern == nil {
-		t.Fatal("var binding pattern was not preserved")
+	lexicalArrayScript := NewParser("const [first, second] = pair;", ParserContext{}).Parse()
+	lexicalArrayDecl := lexicalArrayScript.StatementList[0].(*StatementListItemDeclaration).Declaration.(*LexicalDeclaration)
+	if lexicalArrayDecl.BindingList.Items[0].BindingPattern.ArrayBindingPattern == nil {
+		t.Fatal("const array binding pattern was not preserved")
 	}
 
 	NewParser("({cover = 7} = source);", ParserContext{}).Parse()

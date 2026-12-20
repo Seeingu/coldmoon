@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 )
 
 type ConstructorKind int
@@ -19,7 +18,6 @@ type ThisMode int
 const (
 	ThisModeLexical ThisMode = iota
 	ThisModeStrict
-	ThisModeGlobal
 )
 
 type ECMAScriptFunction struct {
@@ -38,7 +36,6 @@ type ECMAScriptFunction struct {
 	ConstructorKind           ConstructorKind
 	ScriptOrModule            ScriptOrModule
 	ThisMode                  ThisMode
-	Strict                    bool
 	HomeObject                ObjectType
 	SourceText                string
 	IsClassConstructor        bool
@@ -117,9 +114,8 @@ func PrepareForOrdinaryCall(agent *Agent, function *ECMAScriptFunction, newTarge
 		ch:             make(chan struct{}),
 		ScriptOrModule: function.ScriptOrModule,
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  localEnv,
-			VariableEnvironment: localEnv,
-			PrivateEnvironment:  function.PrivateEnvironment,
+			LexicalEnvironment: localEnv,
+			PrivateEnvironment: function.PrivateEnvironment,
 		},
 	}
 
@@ -129,34 +125,15 @@ func PrepareForOrdinaryCall(agent *Agent, function *ECMAScriptFunction, newTarge
 
 // 10.2.1.2
 func OrdinaryCallBindThis(agent *Agent, function *ECMAScriptFunction, calleeContext *ExecutionContext, thisArgument Value) {
-	thisMode := function.ThisMode
-
-	if thisMode == ThisModeLexical {
+	if function.ThisMode == ThisModeLexical {
 		return
 	}
 
-	calleeRealm := function.Realm
-
 	localEnv := calleeContext.ECMAScriptCode.LexicalEnvironment
-
-	var thisValue Value
-	if thisMode == ThisModeStrict {
-		thisValue = thisArgument
-	} else {
-		if thisArgument == nil || thisArgument == UndefinedValue || thisArgument == NullValue {
-			globalEnv := calleeRealm.GlobalEnv
-			thisValue = (globalEnv.GlobalThisValue).ToValue()
-		} else {
-			thisValue = thisArgument.ToObject(agent).value.ToValue()
-		}
-	}
-
 	funEnv, ok := localEnv.(*FunctionEnvironment)
 	Assert(ok)
 
-	_ = funEnv.BindThisValue(thisValue)
-
-	return
+	_ = funEnv.BindThisValue(thisArgument)
 }
 
 // OrdinaryCallEvaluateBody
@@ -234,112 +211,46 @@ func EvaluateGeneratorBody(agent *Agent, function *ECMAScriptFunction, arguments
 }
 
 // FunctionDeclarationInstantiation
-// spec: 10.2.11
+// spec: 10.2.11 (strict lexical scoping only; no var hoisting or legacy arguments object)
 func FunctionDeclarationInstantiation(agent *Agent, function *ECMAScriptFunction, argumentsList ArgumentsList) (co Completion[Value]) {
 	calleeContext := agent.RunningExecutionContext()
 	code := function.ECMAScriptCode
-	strict := function.Strict
 	formals := function.FormalParameters
 	static := (StaticSemantics{}).AnalyzeFunctionBody(code, formals)
 	parameterNames := static.ParameterNames
-	var hasDuplicates bool
-	uniqueNames := make(map[IdentifierName]bool)
-loop:
-	for _, name := range parameterNames {
-		if _, exists := uniqueNames[name]; exists {
-			hasDuplicates = true
-			break loop
-		}
-		uniqueNames[name] = true
-	}
-
-	simpleParameterList := formals.IsSimpleParameterList()
 	hasParameterExpressions := formals.ContainsExpression()
 
-	varDeclarations := static.VarDeclarations
-	lexicalNames := static.LexicalNames
-	var functionNames []IdentifierName
-	for _, declaration := range static.HoistableDeclarations {
-		functionNames = append(functionNames, declaration.BoundNames()...)
-	}
-
-	argumentsObjectNeeded := true
-	if function.ThisMode == ThisModeLexical {
-		argumentsObjectNeeded = false
-	} else if lo.Contains(parameterNames, "arguments") {
-		argumentsObjectNeeded = false
-	} else if !hasParameterExpressions {
-		if lo.Contains(functionNames, "arguments") || lo.Contains(lexicalNames, "arguments") {
-			argumentsObjectNeeded = false
-		}
-	}
-	var env EnvironmentRecord
-	if strict || !hasParameterExpressions {
-		env = calleeContext.ECMAScriptCode.LexicalEnvironment
-	} else {
-		calleeEnv := calleeContext.ECMAScriptCode.LexicalEnvironment
-		Assert(calleeContext.ECMAScriptCode.LexicalEnvironment == calleeEnv)
-		env = NewDeclarativeEnvironment(calleeEnv)
-	}
+	env := calleeContext.ECMAScriptCode.LexicalEnvironment
 
 	for _, paramName := range parameterNames {
-		alreadyDeclared := env.HasBinding(string(paramName))
-		if !alreadyDeclared {
+		if !env.HasBinding(string(paramName)) {
 			env.CreateMutableBinding(string(paramName), false)
-			if hasDuplicates {
-				env.InitializeBinding(string(paramName), UndefinedValue)
-			}
-		}
-	}
-	var parameterBindings []string
-	if argumentsObjectNeeded {
-		var argumentsObject ObjectType
-		if strict || !simpleParameterList {
-			argumentsObject = CreateUnmappedArgumentsObject(agent, argumentsList)
-		} else {
-			argumentsObject = CreateMappedArgumentsObject(agent, function, formals, argumentsList, env)
-		}
-		if strict {
-			env.CreateImmutableBinding("arguments", false)
-		} else {
-			env.CreateMutableBinding("arguments", false)
-		}
-		env.InitializeBinding("arguments", (argumentsObject).ToValue())
-
-		for _, parameterName := range parameterNames {
-			parameterBindings = append(parameterBindings, string(parameterName))
-		}
-		parameterBindings = append(parameterBindings, "arguments")
-	} else {
-		for _, parameterName := range parameterNames {
-			parameterBindings = append(parameterBindings, string(parameterName))
 		}
 	}
 
+	vm := calleeContext.VM
+	Assert(vm != nil)
 	for i, item := range formals.Items {
-		bindingEnvironment := env
-		if hasDuplicates {
-			bindingEnvironment = nil
-		}
-		vm := calleeContext.VM
-		Assert(vm != nil)
 		switch param := item.(type) {
 		case *FormalParameter:
 			value := pkg.SliceSafeGet(argumentsList, i)
 			if value == nil {
 				value = UndefinedValue
 			}
-			_, isAbrupt, rt := ReturnIfAbrupt(param.BindingElement.BindingInitialization(vm, value, bindingEnvironment), co)
+			_, isAbrupt, rt := ReturnIfAbrupt(param.BindingElement.BindingInitialization(vm, value, env), co)
 			if isAbrupt {
 				return rt
 			}
 		case *FormalParameterFunctionRestParameter:
 			array := ArrayCreate(agent, 0, nil)
-			rest := argumentsList[i:]
+			var rest []Value
+			if i < len(argumentsList) {
+				rest = argumentsList[i:]
+			}
 			for j, value := range rest {
 				array.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(JSInt(j)), value)
 			}
-			_, isAbrupt, rt := ReturnIfAbrupt(param.BindingRestElement.BindingInitialization(vm, array.ToValue(), bindingEnvironment), co)
+			_, isAbrupt, rt := ReturnIfAbrupt(param.BindingRestElement.BindingInitialization(vm, array.ToValue(), env), co)
 			if isAbrupt {
 				return rt
 			}
@@ -348,74 +259,38 @@ loop:
 		}
 	}
 
-	var varEnv EnvironmentRecord
-	if !hasParameterExpressions {
-		instantiatedVarNames := make(map[IdentifierName]bool)
-		for _, paramBinding := range parameterBindings {
-			instantiatedVarNames[IdentifierName(paramBinding)] = true
-		}
-		for _, declaration := range varDeclarations {
-			for _, varName := range declaration.BoundNames() {
-				if _, exists := instantiatedVarNames[varName]; !exists {
-					instantiatedVarNames[varName] = true
-					env.CreateMutableBinding(string(varName), false)
-					env.InitializeBinding(string(varName), UndefinedValue)
-				}
-			}
-		}
-		varEnv = env
-	} else {
-		varEnv = NewDeclarativeEnvironment(env)
-		calleeContext.ECMAScriptCode.VariableEnvironment = varEnv
-		instantiatedVarNames := make(map[IdentifierName]bool)
-		for _, declaration := range varDeclarations {
-			for _, varName := range declaration.BoundNames() {
-				if _, exists := instantiatedVarNames[varName]; !exists {
-					instantiatedVarNames[varName] = true
-					varEnv.CreateMutableBinding(string(varName), false)
-					var initialValue Value
-					if !lo.Contains(parameterNames, varName) || lo.Contains(functionNames, varName) {
-					} else {
-						value := env.GetBindingValue(agent, string(varName), false)
-						initialValue = value.Data()
-					}
-					varEnv.InitializeBinding(string(varName), initialValue)
-				}
-			}
-		}
+	bodyEnv := env
+	if hasParameterExpressions {
+		bodyEnv = NewDeclarativeEnvironment(env)
 	}
 
 	instantiatedFunctions := make(map[string]bool)
 	privateEnv := calleeContext.ECMAScriptCode.PrivateEnvironment
 	for i := len(static.HoistableDeclarations) - 1; i >= 0; i-- {
 		declaration := static.HoistableDeclarations[i]
-		name, functionObject := instantiateHoistableDeclaration(agent, declaration, varEnv, privateEnv)
+		name, functionObject := instantiateHoistableDeclaration(agent, declaration, bodyEnv, privateEnv)
 		if instantiatedFunctions[name] {
 			continue
 		}
 		instantiatedFunctions[name] = true
-		if !varEnv.HasBinding(name) {
-			varEnv.CreateMutableBinding(name, false)
-			varEnv.InitializeBinding(name, functionObject.ToValue())
+		if !bodyEnv.HasBinding(name) {
+			bodyEnv.CreateMutableBinding(name, false)
+			bodyEnv.InitializeBinding(name, functionObject.ToValue())
 		} else {
-			varEnv.SetMutableBinding(agent, name, functionObject.ToValue(), false)
+			bodyEnv.SetMutableBinding(agent, name, functionObject.ToValue(), true)
 		}
 	}
 
-	lexEnv := varEnv
-	if !strict {
-		lexEnv = NewDeclarativeEnvironment(varEnv)
-	}
 	for _, declaration := range static.LexicalDeclarations {
 		for _, name := range declaration.BoundNames() {
 			if IsConstantDeclaration(declaration) {
-				lexEnv.CreateImmutableBinding(name, true)
+				bodyEnv.CreateImmutableBinding(name, true)
 			} else {
-				lexEnv.CreateMutableBinding(name, false)
+				bodyEnv.CreateMutableBinding(name, false)
 			}
 		}
 	}
-	calleeContext.ECMAScriptCode.LexicalEnvironment = lexEnv
+	calleeContext.ECMAScriptCode.LexicalEnvironment = bodyEnv
 	co.value = UndefinedValue
 	return
 }
@@ -507,13 +382,8 @@ func OrdinaryFunctionCreate(
 	privateEnv *PrivateEnvironment,
 ) *ECMAScriptFunction {
 	var thisMode ThisMode
-	strict := body.Strict
 	if functionCreateThisMode == functionCreateThisModeNonLexical {
-		if strict {
-			thisMode = ThisModeStrict
-		} else {
-			thisMode = ThisModeGlobal
-		}
+		thisMode = ThisModeStrict
 	} else {
 		thisMode = ThisModeLexical
 	}
@@ -524,7 +394,6 @@ func OrdinaryFunctionCreate(
 		SourceText:         sourceText,
 		FormalParameters:   parameterList,
 		ECMAScriptCode:     body,
-		Strict:             strict,
 		ThisMode:           thisMode,
 		IsClassConstructor: false,
 		Environment:        env,
@@ -542,28 +411,6 @@ func OrdinaryFunctionCreate(
 	SetFunctionLength(function.Object, length)
 
 	return function
-}
-
-// 10.2.4
-func AddRestrictedFunctionProperties(F ObjectType, realm *Realm) {
-	Assert(realm != nil)
-	Assert(realm.Intrinsics != nil)
-	thrower := realm.Intrinsics.ThrowTypeError
-	Assert(thrower != nil)
-	Assert(IsCallable(thrower.ToValue()))
-	F.DefinePropertyOrThrow(NewStringPropertyKey("caller"), &PropertyDescriptor{
-		Get:          thrower,
-		Set:          thrower,
-		Enumerable:   false,
-		Configurable: true,
-	})
-
-	F.DefinePropertyOrThrow(NewStringPropertyKey("arguments"), &PropertyDescriptor{
-		Get:          thrower,
-		Set:          thrower,
-		Enumerable:   false,
-		Configurable: true,
-	})
 }
 
 func MakeClassConstructor(function *ECMAScriptFunction) {

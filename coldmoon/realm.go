@@ -58,7 +58,6 @@ func CreateRealm(agent *Agent) *Realm {
 	if missing := missingIntrinsicFields(r.Intrinsics); len(missing) > 0 {
 		panic(fmt.Sprintf("incomplete intrinsic bootstrap: %s", strings.Join(missing, ", ")))
 	}
-	AddRestrictedFunctionProperties(r.Intrinsics.FunctionPrototype, r)
 	r.state = realmStateReady
 
 	return r
@@ -101,7 +100,6 @@ func (r *Realm) createFoundationIntrinsics() {
 	r.Intrinsics.ThrowTypeError = NewThrowTypeError(r)
 	r.Intrinsics.IsFinite = NewIsFinite(r)
 	r.Intrinsics.IsNaN = NewIsNaN(r)
-	r.Intrinsics.Eval = NewEval(r)
 	r.Intrinsics.ParseInt = NewParseInt(r)
 	r.Intrinsics.ParseFloat = NewParseFloat(r)
 	r.Intrinsics.DecodeURI = NewDecodeURI(r)
@@ -231,7 +229,6 @@ func (r *Realm) createUtilityIntrinsics() {
 	r.Intrinsics.RegExpPrototype = NewRegExpPrototype(r)
 	r.Intrinsics.RegExpConstructor = NewRegExpConstructor(r)
 	r.Intrinsics.RegExpStringIteratorPrototype = NewRegExpStringIteratorPrototype(r)
-	r.Intrinsics.ForInIteratorPrototype = NewForInIteratorPrototype(r)
 }
 
 // createErrorIntrinsics is last so every constructor reachable while creating

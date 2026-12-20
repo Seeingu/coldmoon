@@ -3,9 +3,8 @@ package coldmoon
 // 9.1.1.2
 type ObjectEnvironment struct {
 	EnvironmentRecord
-	BindingObject     ObjectType
-	IsWithEnvironment bool
-	outerEnv          EnvironmentRecord
+	BindingObject ObjectType
+	outerEnv      EnvironmentRecord
 }
 
 var _ EnvironmentRecord = (*ObjectEnvironment)(nil)
@@ -16,27 +15,7 @@ func (o *ObjectEnvironment) OuterEnv() EnvironmentRecord {
 
 // 9.1.1.2.1
 func (o *ObjectEnvironment) HasBinding(name string) bool {
-	bindingObject := o.BindingObject
-	foundBinding := bindingObject.HasProperty(NewStringPropertyKey(name))
-	if !foundBinding {
-		return false
-	}
-	if !o.IsWithEnvironment {
-		return true
-	}
-
-	symbol := WellKnownSymbols[WellKnownSymbolsUnscopables]
-	unscopables := bindingObject.Get(
-		NewSymbolPropertyKey(symbol),
-	)
-
-	if obj, ok := unscopables.(*ObjectValue); ok {
-		blocked := obj.Object.Get(NewStringPropertyKey(name)).ToBoolean()
-		if blocked {
-			return false
-		}
-	}
-	return true
+	return o.BindingObject.HasProperty(NewStringPropertyKey(name))
 }
 
 // 9.1.1.2.2
@@ -98,19 +77,10 @@ func (o *ObjectEnvironment) HasSuperBinding() bool {
 	return false
 }
 
-// 9.1.1.2.10
-func (o *ObjectEnvironment) WithBaseObject() ObjectType {
-	if o.IsWithEnvironment {
-		return o.BindingObject
-	}
-	return nil
-}
-
 // 9.1.2.3
-func NewObjectEnvironment(obj ObjectType, isWithEnvironment bool, outerEnv EnvironmentRecord) *ObjectEnvironment {
+func NewObjectEnvironment(obj ObjectType, outerEnv EnvironmentRecord) *ObjectEnvironment {
 	return &ObjectEnvironment{
-		BindingObject:     obj,
-		IsWithEnvironment: isWithEnvironment,
-		outerEnv:          outerEnv,
+		BindingObject: obj,
+		outerEnv:      outerEnv,
 	}
 }

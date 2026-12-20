@@ -52,6 +52,60 @@ func (p *Parser) earlyError(message string) *parseFailure {
 	return failure
 }
 
+func (p *Parser) isContextualKeyword(keyword string) bool {
+	return p.tokenizer.CurrentToken.Type == TIdentifier && p.tokenizer.CurrentToken.Value == keyword
+}
+
+func (p *Parser) matchContextualKeyword(keyword string) bool {
+	if p.isContextualKeyword(keyword) {
+		p.tokenizer.Next()
+		return true
+	}
+	return false
+}
+
+func (p *Parser) mustMatchContextualKeyword(keyword string) {
+	if p.matchContextualKeyword(keyword) {
+		return
+	}
+	panic(p.parseFailure("expected " + keyword + ", got " + strconv.Quote(p.tokenizer.CurrentToken.Value)))
+}
+
+func (p *Parser) isStaticClassModifier() bool {
+	if !p.isContextualKeyword("static") {
+		return false
+	}
+	switch p.tokenizer.NextToken.Type {
+	case TEquals, TLeftParen, TSemicolon, TRightBrace:
+		return false
+	default:
+		return true
+	}
+}
+
+func (p *Parser) validateFormalParameters(params *FormalParameters) {
+	seen := make(map[IdentifierName]bool)
+	for _, name := range params.BoundNames() {
+		if seen[name] {
+			panic(p.earlyError("Duplicate parameter name " + strconv.Quote(string(name)) + " not allowed"))
+		}
+		seen[name] = true
+	}
+}
+
+func isUnqualifiedIdentifierExpression(expr Expression) bool {
+	switch e := expr.(type) {
+	case *IdentifierReference:
+		return true
+	case *ParenthesizedExpression:
+		return isUnqualifiedIdentifierExpression(e.Expression)
+	case *ExpressionPrimary:
+		return isUnqualifiedIdentifierExpression(e.PrimaryExpression)
+	default:
+		return false
+	}
+}
+
 func NewParser(sourceText string, ctx ParserContext) *Parser {
 	return &Parser{
 		SourceText:   sourceText,
@@ -79,13 +133,6 @@ func (p *Parser) validateScriptEarlyErrors(script *Script) {
 				panic(p.earlyError("Identifier \"" + string(name) + "\" has already been declared"))
 			}
 			lexicalNames[name] = true
-		}
-	}
-	for _, declaration := range static.VarDeclarations {
-		for _, name := range declaration.BoundNames() {
-			if lexicalNames[name] {
-				panic(p.earlyError("Identifier \"" + string(name) + "\" has already been declared"))
-			}
 		}
 	}
 	for _, declaration := range static.HoistableDeclarations {
@@ -126,14 +173,6 @@ func (p *Parser) validateModuleEarlyErrors(module *Module) {
 	for _, declaration := range moduleLexicallyScopedDeclarations(module) {
 		for _, name := range declaration.boundNames {
 			addLexicalName(name)
-		}
-	}
-	for _, declaration := range moduleVarScopedDeclarations(module) {
-		for _, name := range declaration.BoundNames() {
-			if lexicalNames[name] {
-				panic(p.earlyError("Identifier \"" + string(name) + "\" has already been declared"))
-			}
-			declaredNames[name] = true
 		}
 	}
 
@@ -207,8 +246,6 @@ func (p *Parser) exportDeclaration() *ModuleItemExportDeclaration {
 		m.ExportFrom = e
 	} else if n, ok := p.namedExports(); ok {
 		m.NamedExports = n
-	} else if v, ok := parserRecoverOk(p, p.variableStatement); ok {
-		m.VariableStatement = v
 	} else if d, ok := parserRecoverOk(p, p.declaration); ok {
 		m.Declaration = d
 	} else {
@@ -219,7 +256,7 @@ func (p *Parser) exportDeclaration() *ModuleItemExportDeclaration {
 
 func (p *Parser) exportFrom() *ExportFrom {
 	specifiers := p.exportFromClause()
-	p.tokenizer.MustMatch(TFrom)
+	p.mustMatchContextualKeyword("from")
 	moduleSpecifier := p.stringLiteral()
 	p.automaticSemicolonInsertion()
 	return &ExportFrom{
@@ -231,7 +268,7 @@ func (p *Parser) exportFrom() *ExportFrom {
 func (p *Parser) exportFromClause() (e *ExportFromClause) {
 	e = &ExportFromClause{}
 	if p.tokenizer.Match(TStar) {
-		if p.tokenizer.Match(TAs) {
+		if p.matchContextualKeyword("as") {
 			e.StarAs, _ = p.moduleExportName()
 			return
 		} else {
@@ -300,7 +337,7 @@ func (p *Parser) exportSpecifier() (s *ExportSpecifier, ok bool) {
 		return
 	}
 	var alias *ModuleExportName
-	if p.tokenizer.Match(TAs) {
+	if p.matchContextualKeyword("as") {
 		alias, ok = p.moduleExportName()
 		if !ok {
 			return
@@ -314,7 +351,7 @@ func (p *Parser) exportSpecifier() (s *ExportSpecifier, ok bool) {
 
 func (p *Parser) importDeclaration() *ModuleItemImportDeclaration {
 	p.tokenizer.MustMatch(TImport)
-	// import "m"; — a side-effect-only import has no clause and no TFrom.
+	// import "m"; — a side-effect-only import has no clause and no from.
 	if p.tokenizer.CurrentToken.Type == TString {
 		moduleSpecifier := p.stringLiteral()
 		p.automaticSemicolonInsertion()
@@ -325,7 +362,7 @@ func (p *Parser) importDeclaration() *ModuleItemImportDeclaration {
 		}
 	}
 	importClause := p.importClause()
-	p.tokenizer.MustMatch(TFrom)
+	p.mustMatchContextualKeyword("from")
 	moduleSpecifier := p.stringLiteral()
 	p.automaticSemicolonInsertion()
 	return &ModuleItemImportDeclaration{
@@ -341,7 +378,7 @@ func (p *Parser) importClause() *ImportClause {
 	switch {
 	case p.tokenizer.Match(TStar):
 		// import * as ns from "m"
-		p.tokenizer.MustMatch(TAs)
+		p.mustMatchContextualKeyword("as")
 		namespace, ok := parserRecoverOk(p, p.bindingIdentifier)
 		if !ok {
 			panic(p.parseFailure("import namespace requires a binding identifier"))
@@ -359,7 +396,7 @@ func (p *Parser) importClause() *ImportClause {
 		clause.ImportedDefaultBinding = defaultBinding
 		if p.tokenizer.Match(TComma) {
 			if p.tokenizer.Match(TStar) {
-				p.tokenizer.MustMatch(TAs)
+				p.mustMatchContextualKeyword("as")
 				namespace, ok := parserRecoverOk(p, p.bindingIdentifier)
 				if !ok {
 					panic(p.parseFailure("import namespace requires a binding identifier"))
@@ -400,7 +437,7 @@ func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
 	if !ok {
 		return
 	}
-	if p.tokenizer.Match(TAs) {
+	if p.matchContextualKeyword("as") {
 		alias := p.bindingIdentifier()
 		return &ImportSpecifier{
 			ModuleExportName: name,
@@ -486,7 +523,7 @@ func (p *Parser) acceptContext(t TokenType) *acceptContext {
 		return &acceptContext{
 			precedence: 15,
 		}
-	case TWave, TTilde, TVoid, TTypeof, TDelete, TNot:
+	case TWave, TTilde, TTypeof, TDelete, TNot:
 		return &acceptContext{
 			precedence: 14,
 		}
@@ -515,7 +552,7 @@ func (p *Parser) acceptContext(t TokenType) *acceptContext {
 			precedence:    9,
 			associativity: associativeLeft,
 		}
-	case TEqualsEquals, TNotEquals, TStrictEquals, TStrictNotEquals:
+	case TStrictEquals, TStrictNotEquals:
 		return &acceptContext{
 			precedence:    8,
 			associativity: associativeLeft,
@@ -664,13 +701,8 @@ func (p *Parser) functionBody(functionType FunctionType) *FunctionBody {
 	}()
 
 	list := p.statementList()
-	// Module code is strict mode code, and strictness propagates into every
-	// nested function body (ES2024 10.2.1). Without this, nested functions read
-	// module bindings through a non-strict execution context and the
-	// ModuleEnvironment's strict assertion fails.
 	return &FunctionBody{
 		StatementList: list,
-		Strict:        list.ContainsDirective("use strict") || p.inModule,
 		Type:          functionType,
 	}
 }
@@ -683,8 +715,8 @@ func (p *Parser) statementListItem() (stmt StatementListItem) {
 		stmt = &StatementListItemDeclaration{
 			Declaration: d,
 		}
-	case TAsync:
-		if p.tokenizer.NextToken.Type == TFunction && !p.hasLineTerminatorBetween(t, p.tokenizer.NextToken) {
+	case TIdentifier:
+		if t.Value == "async" && p.tokenizer.NextToken.Type == TFunction && !p.hasLineTerminatorBetween(t, p.tokenizer.NextToken) {
 			d := p.declaration()
 			stmt = &StatementListItemDeclaration{
 				Declaration: d,
@@ -731,8 +763,6 @@ func (p *Parser) statement() Statement {
 		return p.labelledStatement()
 	}
 	switch t.Type {
-	case TVar:
-		return p.variableStatement()
 	case TSemicolon:
 		p.tokenizer.Next()
 		return &StatementEmpty{}
@@ -740,13 +770,9 @@ func (p *Parser) statement() Statement {
 		return nil
 	case TLeftBrace:
 		return p.blockStatement()
-	case TDebugger:
-		p.tokenizer.Next()
-		p.automaticSemicolonInsertion()
-		return &StatementDebugger{}
 	case TIf:
 		return p.ifStatement()
-	case TWhile, TDo, TFor, TSwitch:
+	case TWhile, TFor, TSwitch:
 		return p.breakableStatement()
 	case TThrow:
 		return p.throwStatement()
@@ -799,7 +825,7 @@ func (p *Parser) labelledItemIsIteration() bool {
 		p.tokenizer.Next()
 	}
 	switch p.tokenizer.CurrentToken.Type {
-	case TWhile, TDo, TFor:
+	case TWhile, TFor:
 		return true
 	default:
 		return false
@@ -936,7 +962,7 @@ func (p *Parser) bindingElement() (b *BindingElement, ok bool) {
 	}
 
 	t := p.tokenizer.CurrentToken.Type
-	if t != TIdentifier && t != TAwait && t != TYield && t != TAsync {
+	if t != TIdentifier && t != TAwait && t != TYield {
 		return nil, false
 	}
 	identifier := p.bindingIdentifier()
@@ -986,6 +1012,7 @@ func (p *Parser) functionDeclaration() *FunctionDeclaration {
 	identifier := p.bindingIdentifier()
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeNormal)
@@ -1002,7 +1029,7 @@ func (p *Parser) functionDeclaration() *FunctionDeclaration {
 
 func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 	startOffset := p.tokenizer.CurrentStartIndex()
-	p.tokenizer.MustMatch(TAsync)
+	p.mustMatchContextualKeyword("async")
 	p.noLineTerminatorHere()
 	var params *FormalParameters
 	if p.tokenizer.Match(TLeftParen) {
@@ -1025,6 +1052,7 @@ func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TArrow)
 	p.commitSpeculation()
+	p.validateFormalParameters(params)
 	var body *FunctionBody
 	if p.tokenizer.Match(TLeftBrace) {
 		body = p.functionBody(FunctionTypeAsync)
@@ -1039,8 +1067,6 @@ func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 					},
 				},
 			},
-			// Async arrow bodies in module code inherit module strictness.
-			Strict: p.inModule,
 		}
 	}
 	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
@@ -1053,7 +1079,7 @@ func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 
 func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 	startOffset := p.tokenizer.CurrentStartIndex()
-	p.tokenizer.MustMatch(TAsync)
+	p.mustMatchContextualKeyword("async")
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TFunction)
 	var identifier IdentifierName
@@ -1062,6 +1088,7 @@ func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 	}
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsync)
@@ -1077,7 +1104,7 @@ func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 
 func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpression {
 	startOffset := p.tokenizer.CurrentStartIndex()
-	p.tokenizer.MustMatch(TAsync)
+	p.mustMatchContextualKeyword("async")
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TFunction)
 	p.tokenizer.MustMatch(TStar)
@@ -1087,6 +1114,7 @@ func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpr
 	}
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsyncGenerator)
@@ -1110,6 +1138,7 @@ func (p *Parser) generatorExpression() *GeneratorExpression {
 	}
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeGenerator)
@@ -1132,6 +1161,7 @@ func (p *Parser) functionExpression() *FunctionExpression {
 	}
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeNormal)
@@ -1202,7 +1232,8 @@ func (p *Parser) classElement() ClassElement {
 	defer func() {
 		p.tokenizer.Match(TSemicolon)
 	}()
-	if p.tokenizer.Match(TStatic) {
+	if p.isStaticClassModifier() {
+		p.tokenizer.Next()
 		if p.tokenizer.Match(TLeftBrace) {
 			statementList := p.statementList()
 			p.tokenizer.MustMatch(TRightBrace)
@@ -1332,9 +1363,9 @@ func (p *Parser) hoistableDeclaration() DeclarationHoistable {
 		return &DeclarationHoistableFunction{
 			FunctionDeclaration: functionDeclaration,
 		}
-	} else if t.Type == TAsync {
+	} else if p.isContextualKeyword("async") {
 		startOffset := p.tokenizer.CurrentStartIndex()
-		p.tokenizer.MustMatch(TAsync)
+		p.tokenizer.Next()
 		p.noLineTerminatorHere()
 		p.tokenizer.MustMatch(TFunction)
 		if p.tokenizer.CurrentToken.Type == TStar {
@@ -1355,6 +1386,7 @@ func (p *Parser) asyncFunctionDeclaration(startOffset int) *AsyncFunctionDeclara
 	identifier := p.bindingIdentifier()
 	p.tokenizer.MustMatch(TLeftParen)
 	params := p.formalParameters()
+	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsync)
@@ -1373,6 +1405,7 @@ func (p *Parser) asyncGeneratorDeclaration(startOffset int) *AsyncGeneratorDecla
 	identifier := p.bindingIdentifier()
 	p.tokenizer.MustMatch(TLeftParen)
 	formalParams := p.formalParameters()
+	p.validateFormalParameters(formalParams)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsyncGenerator)
@@ -1393,6 +1426,7 @@ func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
 	identifier := p.bindingIdentifier()
 	p.tokenizer.MustMatch(TLeftParen)
 	formalParams := p.formalParameters()
+	p.validateFormalParameters(formalParams)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeGenerator)
@@ -1408,7 +1442,7 @@ func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
 
 func (p *Parser) declaration() Declaration {
 	t := p.tokenizer.CurrentToken
-	if t.Type == TFunction || t.Type == TAsync {
+	if t.Type == TFunction || p.isContextualKeyword("async") {
 		return p.hoistableDeclaration()
 	}
 	if t.Type == TClass {
@@ -1527,52 +1561,49 @@ func (p *Parser) iterationStatement() IterationStatement {
 	}()
 
 	switch t.Type {
-	case TDo:
-		return p.doWhileStatement()
 	case TWhile:
 		return p.whileStatement()
 	case TFor:
-		if e, ok := parserRecoverOk(p, p.forInOfStatement); ok {
+		if e, ok := parserRecoverOk(p, p.forOfStatement); ok {
 			return e
 		}
 		return p.forStatement()
 	default:
-		panic(p.parseFailure("iterationStatement: expected do, while or for"))
+		panic(p.parseFailure("iterationStatement: expected while or for"))
 	}
 }
 
-func (p *Parser) forInOfStatement() *ForInOfStatement {
+func (p *Parser) forOfStatement() *ForOfStatement {
 	p.tokenizer.MustMatch(TFor)
 	var isAwait bool
 	if p.tokenizer.Match(TAwait) {
 		isAwait = true
 	}
 	p.tokenizer.MustMatch(TLeftParen)
-	init := &ForInOfStatementInitializer{}
-	if p.tokenizer.Match(TVar) {
-		init.ForBinding = p.forBinding()
-	} else if p.tokenizer.CurrentToken.Type == TLet || p.tokenizer.CurrentToken.Type == TConst {
+	init := &ForOfStatementInitializer{}
+	if p.tokenizer.CurrentToken.Type == TLet || p.tokenizer.CurrentToken.Type == TConst {
 		init.ForDeclaration = p.forDeclaration()
 	} else {
 		init.LeftHandSideExpression = p.expression(p.acceptContextHigherThan(TIn))
 	}
 
-	var statementType ForInOfStatementType
-	if p.tokenizer.Match(TIn) {
-		statementType = ForInOfStatementTypeIn
-	} else if p.tokenizer.Match(TOf) {
-		statementType = ForInOfStatementTypeOf
-	} else {
-		panic(p.parseFailure("forInOfStatement: expected in or of"))
+	if p.tokenizer.CurrentToken.Type == TIn {
+		if init.ForDeclaration != nil {
+			p.commitSpeculation()
+			panic(p.earlyError("for...in loops are disabled; use for...of instead"))
+		}
+		panic(p.parseFailure("forOfStatement: expected of"))
+	}
+	if !p.matchContextualKeyword("of") {
+		panic(p.parseFailure("forOfStatement: expected of"))
 	}
 	p.commitSpeculation()
 
 	expression := p.expression(p.acceptContextLowest())
 	p.tokenizer.MustMatch(TRightParen)
-	body := p.requiredStatement("forInOfStatement")
+	body := p.requiredStatement("forOfStatement")
 
-	return &ForInOfStatement{
-		Type:        statementType,
+	return &ForOfStatement{
 		IsAwait:     isAwait,
 		Initializer: init,
 		Expression:  expression,
@@ -1651,7 +1682,7 @@ func (p *Parser) objectBindingPattern() *ObjectBindingPattern {
 
 func (p *Parser) bindingProperty() BindingProperty {
 	t := p.tokenizer.CurrentToken
-	if (t.Type == TIdentifier || t.Type == TAwait || t.Type == TYield || t.Type == TAsync) && p.tokenizer.NextToken.Type != TColon {
+	if (t.Type == TIdentifier || t.Type == TAwait || t.Type == TYield) && p.tokenizer.NextToken.Type != TColon {
 		identifier := p.bindingIdentifier()
 		var initializer Expression
 		if p.tokenizer.Match(TEquals) {
@@ -1737,11 +1768,7 @@ func (p *Parser) forStatement() *ForStatement {
 	p.tokenizer.MustMatch(TLeftParen)
 	var init ForStatementInitializer
 	t := p.tokenizer.CurrentToken
-	if t.Type == TVar {
-		init = &ForStatementInitializerVariable{
-			VariableStatement: p.variableStatement(),
-		}
-	} else if t.Type == TLet || t.Type == TConst {
+	if t.Type == TLet || t.Type == TConst {
 		init = &ForStatementInitializerLexicalDeclaration{
 			LexicalDeclaration: p.lexicalDeclaration(),
 		}
@@ -1772,23 +1799,6 @@ func (p *Parser) forStatement() *ForStatement {
 		Condition:   condition,
 		Increment:   increment,
 		Body:        body,
-	}
-}
-
-func (p *Parser) doWhileStatement() *StatementDoWhile {
-	p.tokenizer.MustMatch(TDo)
-	body := p.requiredStatement("doWhileStatement")
-	p.tokenizer.MustMatch(TWhile)
-	p.tokenizer.MustMatch(TLeftParen)
-	condition := p.expression(p.acceptContextLowest())
-	p.tokenizer.MustMatch(TRightParen)
-	// A terminating semicolon may always be inserted after a do-while
-	// statement, even when the following token is on the same line.
-	p.tokenizer.Match(TSemicolon)
-
-	return &StatementDoWhile{
-		Body:      body,
-		Condition: condition,
 	}
 }
 
@@ -1965,7 +1975,6 @@ func (p *Parser) tryUnaryExpression() (Expression, bool) {
 	var operator UnaryOperator
 	unaryMap := map[TokenType]UnaryOperator{
 		TDelete: UnaryOperatorDelete,
-		TVoid:   UnaryOperatorVoid,
 		TTypeof: UnaryOperatorTypeof,
 		TPlus:   UnaryOperatorAddition,
 		TMinus:  UnaryOperatorSubtraction,
@@ -1987,6 +1996,9 @@ func (p *Parser) tryUnaryExpression() (Expression, bool) {
 		accept = p.acceptContext(t.Type)
 	}
 	expr := p.expression(accept)
+	if operator == UnaryOperatorDelete && isUnqualifiedIdentifierExpression(expr) {
+		panic(p.earlyError("delete of an unqualified identifier is not allowed"))
+	}
 	return &UnaryExpression{
 		Operator: operator,
 		Operand:  expr,
@@ -2179,9 +2191,7 @@ func (p *Parser) secondaryExpression(left Expression, accept *acceptContext) Exp
 		TInstanceof,
 		TIn:
 		return p.relationalExpression(left, accept)
-	case TEqualsEquals,
-		TNotEquals,
-		TStrictEquals,
+	case TStrictEquals,
 		TStrictNotEquals:
 		return p.equalityExpression(left, accept)
 	case TAmpersandAmpersand, TPipePipe, TQuestionQuestion:
@@ -2341,13 +2351,7 @@ func (p *Parser) logicalExpression(left Expression, accept *acceptContext) *Expr
 
 func (p *Parser) equalityExpression(left Expression, accept *acceptContext) *EqualityExpression {
 	t := p.tokenizer.CurrentToken
-	tokenTypes := []TokenType{
-		TEqualsEquals,
-		TNotEquals,
-		TStrictEquals,
-		TStrictNotEquals,
-	}
-	if lo.Contains(tokenTypes, t.Type) {
+	if t.Type == TStrictEquals || t.Type == TStrictNotEquals {
 		p.tokenizer.Next()
 		right := p.expression(accept)
 		return &EqualityExpression{
@@ -2516,6 +2520,7 @@ func (p *Parser) arrowFunction() *ArrowFunction {
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TArrow)
 	p.commitSpeculation()
+	p.validateFormalParameters(params)
 	var body *FunctionBody
 	if p.tokenizer.Match(TLeftBrace) {
 		body = p.functionBody(FunctionTypeNormal)
@@ -2530,8 +2535,6 @@ func (p *Parser) arrowFunction() *ArrowFunction {
 					},
 				},
 			},
-			// Arrow bodies in module code inherit module strictness.
-			Strict: p.inModule,
 		}
 	}
 	return &ArrowFunction{
@@ -2552,7 +2555,7 @@ func (p *Parser) parenthesizedExpression() *ParenthesizedExpression {
 
 func (p *Parser) identifierReference() *IdentifierReference {
 	t := p.tokenizer.CurrentToken
-	types := []TokenType{TIdentifier, TAwait, TYield, TAsync}
+	types := []TokenType{TIdentifier, TAwait, TYield}
 	if !lo.Contains(types, t.Type) {
 		panic(p.parseFailure("identifierReference: expected identifierOrKeyword"))
 	}
@@ -2577,7 +2580,7 @@ func (p *Parser) bindingIdentifier() IdentifierName {
 
 func isBindingIdentifierToken(tokenType TokenType) bool {
 	switch tokenType {
-	case TIdentifier, TAwait, TYield, TAsync:
+	case TIdentifier, TAwait, TYield:
 		return true
 	default:
 		return false
@@ -2595,6 +2598,22 @@ func (p *Parser) primaryExpression() PrimaryExpression {
 	case TLeftBrace:
 		return p.objectLiteral()
 	case TIdentifier:
+		if t.Value == "async" && !p.hasLineTerminatorBetween(t, p.tokenizer.NextToken) {
+			if p.tokenizer.NextToken.Type == TArrow {
+				return p.arrowFunction()
+			}
+			if p.tokenizer.NextToken.Type == TFunction {
+				if expression, ok := parserRecoverOk(p, p.asyncGeneratorExpression); ok {
+					return expression
+				}
+				return p.asyncFunctionExpression()
+			}
+			if p.tokenizer.NextToken.Type == TLeftParen || p.tokenizer.NextToken.Type == TIdentifier {
+				if expression, ok := parserRecoverOk(p, p.asyncArrowFunction); ok {
+					return expression
+				}
+			}
+		}
 		if p.tokenizer.NextToken.Type == TArrow {
 			return p.arrowFunction()
 		}
@@ -2609,25 +2628,6 @@ func (p *Parser) primaryExpression() PrimaryExpression {
 			return p.generatorExpression()
 		}
 		return p.functionExpression()
-	case TAsync:
-		if p.hasLineTerminatorBetween(t, p.tokenizer.NextToken) {
-			return p.identifierReference()
-		}
-		if p.tokenizer.NextToken.Type == TArrow {
-			return p.arrowFunction()
-		}
-		if p.tokenizer.NextToken.Type == TFunction {
-			if expression, ok := parserRecoverOk(p, p.asyncGeneratorExpression); ok {
-				return expression
-			}
-			return p.asyncFunctionExpression()
-		}
-		if p.tokenizer.NextToken.Type == TLeftParen || p.tokenizer.NextToken.Type == TIdentifier {
-			if expression, ok := parserRecoverOk(p, p.asyncArrowFunction); ok {
-				return expression
-			}
-		}
-		return p.identifierReference()
 	case TRegularExpression:
 		return p.regularExpressionLiteral()
 	case TClass:
@@ -2857,9 +2857,11 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 			}
 		}
 	}
-	p.tokenizer.Match(TLeftParen)
+	p.tokenizer.MustMatch(TLeftParen)
+	p.commitSpeculation()
 	start := p.tokenizer.CurrentStartIndex()
 	formalParameters := p.formalParameters()
+	p.validateFormalParameters(formalParameters)
 	p.tokenizer.MustMatch(TRightParen)
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeNormal)
@@ -3045,45 +3047,6 @@ func (p *Parser) stringLiteral() *StringLiteral {
 	p.tokenizer.Next()
 	return &StringLiteral{
 		Value: t.Value,
-	}
-}
-
-func (p *Parser) variableStatement() *VariableStatement {
-	p.tokenizer.MustMatch(TVar)
-	list := p.variableDeclarationList()
-	p.automaticSemicolonInsertion()
-	return &VariableStatement{
-		DeclarationList: list,
-	}
-}
-
-func (p *Parser) variableDeclarationList() *VariableDeclarationList {
-	list := []*VariableDeclaration{p.variableDeclaration()}
-	for p.tokenizer.Match(TComma) {
-		list = append(list, p.variableDeclaration())
-	}
-	return &VariableDeclarationList{Items: list}
-}
-
-func (p *Parser) variableDeclaration() *VariableDeclaration {
-	var identifier IdentifierName
-	var pattern *BindingPattern
-	if p.tokenizer.CurrentToken.Type == TLeftBrace || p.tokenizer.CurrentToken.Type == TLeftBracket {
-		pattern = p.bindingPattern()
-	} else {
-		identifier = p.bindingIdentifier()
-	}
-	var init Expression
-	if p.tokenizer.Match(TEquals) {
-		init = p.expression(p.acceptContextHigherThan(TComma))
-	}
-	if pattern != nil && init == nil {
-		panic(p.parseFailure("variableDeclaration: a binding pattern requires an initializer"))
-	}
-	return &VariableDeclaration{
-		BindingIdentifier: identifier,
-		BindingPattern:    pattern,
-		Initializer:       init,
 	}
 }
 

@@ -19,7 +19,6 @@ var globalIntrinsicBindings = []struct {
 	{"Boolean", IntrinsicNameBoolean},
 	{"isFinite", IntrinsicNameIsFinite},
 	{"isNaN", IntrinsicNameIsNaN},
-	{"eval", IntrinsicNameEval},
 	{"Object", IntrinsicNameObject},
 	{"Function", IntrinsicNameFunction},
 	{"Array", IntrinsicNameArray},
@@ -71,17 +70,36 @@ var globalIntrinsicBindings = []struct {
 // 19.1
 func GlobalObjectProperties(r *Realm) []constructorProperties {
 	Assert(r.IsReady())
-	propNameValues := []struct {
+	immutableConstants := []struct {
 		name  string
 		value Value
 	}{
-		{"globalThis", r.GlobalEnv.GlobalThisValue.ToValue()},
 		{"Infinity", InfinityValue},
 		{"NaN", NaNValue},
 		{"undefined", UndefinedValue},
 	}
+
+	var properties []constructorProperties
+	for _, prop := range immutableConstants {
+		properties = append(properties, constructorProperties{
+			Name: prop.name,
+			PropertyDescriptor: &PropertyDescriptor{
+				Value:        prop.value,
+				Writable:     false,
+				Enumerable:   false,
+				Configurable: false,
+			},
+		})
+	}
+
+	mutableProperties := []struct {
+		name  string
+		value Value
+	}{
+		{"globalThis", r.GlobalEnv.GlobalThisValue.ToValue()},
+	}
 	for _, binding := range globalIntrinsicBindings {
-		propNameValues = append(propNameValues, struct {
+		mutableProperties = append(mutableProperties, struct {
 			name  string
 			value Value
 		}{
@@ -90,8 +108,7 @@ func GlobalObjectProperties(r *Realm) []constructorProperties {
 		})
 	}
 
-	var properties []constructorProperties
-	for _, prop := range propNameValues {
+	for _, prop := range mutableProperties {
 		properties = append(properties, constructorProperties{
 			Name: prop.name,
 			PropertyDescriptor: &PropertyDescriptor{
@@ -129,18 +146,6 @@ func NewIsNaN(realm *Realm) ObjectType {
 	}
 
 	return CreateBuiltinFunction(realm.Agent, isNaN, 1, CMString("isNaN"), builtinFunctionArgs{
-		realm: realm,
-	})
-}
-
-func NewEval(realm *Realm) ObjectType {
-	var eval BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		if len(args) == 0 {
-			return UndefinedValue
-		}
-		return PerformEval(realm.Agent, argumentAt(args, 0), false, false)
-	}
-	return CreateBuiltinFunction(realm.Agent, eval, 1, CMString("eval"), builtinFunctionArgs{
 		realm: realm,
 	})
 }
@@ -187,12 +192,18 @@ func NewParseInt(realm *Realm) ObjectType {
 		radix := argumentAt(arguments, 1)
 		inputString := ToString(agent, stringValue)
 		S := inputString.TrimString()
+		if len(S) == 0 {
+			return NaNValue
+		}
 		sign := 1
 		if S[0] == '-' {
 			sign = -1
 		}
 		if S[0] == '+' || S[0] == '-' {
 			S = S[1:]
+		}
+		if len(S) == 0 {
+			return NaNValue
 		}
 		R, isAbrupt, rt := ReturnIfAbrupt(ToInt32(agent, radix), co)
 		if isAbrupt {

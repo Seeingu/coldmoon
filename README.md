@@ -141,10 +141,10 @@ using the OS defaults. Embedders can call `runtime.CreateConsoleWithWriter`
 when console output needs to be captured or redirected; each created console
 keeps its own counter, group, and timer state.
 
-## Architecture
+## Architecture and Language Profile
 
-See [docs/architecture.md](docs/architecture.md) for runtime ownership,
-scheduler invariants, and the deep-module roadmap.
+- See [docs/language-modernization.md](docs/language-modernization.md) for Coldmoon's modernized strict JS subset (reduced keyword set, disabled loose equality `==`/`!=`, and removed legacy JS semantics).
+- See [docs/architecture.md](docs/architecture.md) for runtime ownership, scheduler invariants, and the deep-module roadmap.
 
 ## Inspiration
 

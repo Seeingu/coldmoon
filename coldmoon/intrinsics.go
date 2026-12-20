@@ -43,7 +43,6 @@ const (
 	IntrinsicNameReflect                                  IntrinsicName = "%Reflect%"
 	IntrinsicNameProxy                                    IntrinsicName = "%Proxy%"
 	IntrinsicNameIteratorPrototype                        IntrinsicName = "%IteratorPrototype%"
-	IntrinsicNameForInIteratorPrototype                   IntrinsicName = "%ForInIteratorPrototype%"
 	IntrinsicNameMath                                     IntrinsicName = "%Math%"
 	IntrinsicNameMap                                      IntrinsicName = "%Map%"
 	IntrinsicNameMapPrototype                             IntrinsicName = "%Map.prototype%"
@@ -81,7 +80,6 @@ const (
 	IntrinsicNameAtomics                                  IntrinsicName = "Atomics"
 	IntrinsicNameIsFinite                                 IntrinsicName = "%IsFinite%"
 	IntrinsicNameIsNaN                                    IntrinsicName = "%isNaN%"
-	IntrinsicNameEval                                     IntrinsicName = "%eval%"
 	IntrinsicNameParseInt                                 IntrinsicName = "%parseInt%"
 	IntrinsicNameParseFloat                               IntrinsicName = "%parseFloat%"
 	IntrinsicNameDecodeURI                                IntrinsicName = "%decodeURI%"
@@ -191,8 +189,6 @@ type Intrinsics struct {
 	Proxy ObjectType
 	// %IteratorPrototype%
 	IteratorPrototype ObjectType
-	// %ForInIteratorPrototype%
-	ForInIteratorPrototype ObjectType
 	// %Math%
 	Math ObjectType
 	// %Map%
@@ -267,8 +263,6 @@ type Intrinsics struct {
 	IsFinite ObjectType
 	// %isNaN%
 	IsNaN ObjectType
-	// %eval%
-	Eval ObjectType
 	// %parseInt%
 	ParseInt ObjectType
 	// %parseFloat%
@@ -405,8 +399,6 @@ func (i *Intrinsics) Get(key IntrinsicName) ObjectType {
 		return i.Proxy
 	case IntrinsicNameIteratorPrototype:
 		return i.IteratorPrototype
-	case IntrinsicNameForInIteratorPrototype:
-		return i.ForInIteratorPrototype
 	case IntrinsicNameMath:
 		return i.Math
 	case IntrinsicNameMap:
@@ -475,8 +467,6 @@ func (i *Intrinsics) Get(key IntrinsicName) ObjectType {
 		return i.IsFinite
 	case IntrinsicNameIsNaN:
 		return i.IsNaN
-	case IntrinsicNameEval:
-		return i.Eval
 	case IntrinsicNameParseInt:
 		return i.ParseInt
 	case IntrinsicNameParseFloat:

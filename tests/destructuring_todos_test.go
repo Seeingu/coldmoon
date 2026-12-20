@@ -29,16 +29,16 @@ assertEqual(objectRest.sourceName, undefined, "object rest excludes consumed key
 }
 
 func TestDestructuringDeclarationsParametersAndCatch(t *testing.T) {
-	t.Run("variable and lexical declarations", func(t *testing.T) {
+	t.Run("lexical declarations", func(t *testing.T) {
 		testSource(t, `
-var { varValue, nested: { deepValue }, ...varRest } = {
-  varValue: 1,
+let { letValue, nested: { deepValue }, ...letRest } = {
+  letValue: 1,
   nested: { deepValue: 2 },
   extra: 3
 };
-assertEqual(varValue, 1, "var object binding");
-assertEqual(deepValue, 2, "var nested binding");
-assertEqual(varRest.extra, 3, "var rest binding");
+assertEqual(letValue, 1, "let object binding");
+assertEqual(deepValue, 2, "let nested binding");
+assertEqual(letRest.extra, 3, "let rest binding");
 
 const [constantValue = 4, ...constantRest] = [undefined, 5, 6];
 assertEqual(constantValue, 4, "lexical default binding");
@@ -91,10 +91,10 @@ for (const [left, right] of [[1, 2], [3, 4]]) {
 }
 assertEqual(lexicalTotal, 10, "lexical for-of pattern");
 
-let varTotal = 0;
-for (var { value } of [{ value: 2 }, { value: 5 }]) {
-  varTotal += value;
+let letTotal = 0;
+for (let { value } of [{ value: 2 }, { value: 5 }]) {
+  letTotal += value;
 }
-assertEqual(varTotal, 7, "var for-of pattern");
+assertEqual(letTotal, 7, "let for-of pattern");
 `)
 }

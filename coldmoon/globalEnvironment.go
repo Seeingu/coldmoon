@@ -1,14 +1,11 @@
 package coldmoon
 
-import "github.com/samber/lo"
-
 // 9.1.1.4
 type GlobalEnvironment struct {
 	EnvironmentRecord
 	ObjectRecord      *ObjectEnvironment
 	GlobalThisValue   ObjectType
 	DeclarativeRecord *DeclarativeEnvironment
-	VarNames          []string
 	outerEnv          EnvironmentRecord
 }
 
@@ -16,26 +13,6 @@ var _ EnvironmentRecord = (*GlobalEnvironment)(nil)
 
 func (g *GlobalEnvironment) HasLexicalDeclaration(name string) bool {
 	return g.DeclarativeRecord.HasBinding(name)
-}
-
-func (g *GlobalEnvironment) HasVarDeclaration(name string) bool {
-	return lo.Contains(g.VarNames, name)
-}
-
-func (g *GlobalEnvironment) CreateGlobalVarBinding(name string, deletable bool) {
-	objRec := g.ObjectRecord
-	globalObject := objRec.BindingObject
-	hasProperty := ObjectHasOwnProperty(globalObject, NewStringPropertyKey(name))
-	extensible := globalObject.IsExtensible()
-
-	if !hasProperty && extensible {
-		objRec.CreateMutableBinding(name, deletable)
-		objRec.InitializeBinding(name, UndefinedValue)
-	}
-
-	if !lo.Contains(g.VarNames, name) {
-		g.VarNames = append(g.VarNames, name)
-	}
 }
 
 // 9.1.1.4.4
@@ -64,13 +41,12 @@ func (g *GlobalEnvironment) CreateImmutableBinding(name string, deletable bool) 
 
 // 9.1.2.5
 func NewGlobalEnvironment(globalObj *Object, thisValue ObjectType) *GlobalEnvironment {
-	objRec := NewObjectEnvironment(globalObj, false, nil)
+	objRec := NewObjectEnvironment(globalObj, nil)
 	dclRec := NewDeclarativeEnvironment(nil)
 	globalEnv := &GlobalEnvironment{
 		ObjectRecord:      objRec,
 		GlobalThisValue:   thisValue,
 		DeclarativeRecord: dclRec,
-		VarNames:          []string{},
 		outerEnv:          nil,
 	}
 
@@ -116,14 +92,7 @@ func (g *GlobalEnvironment) DeleteBinding(name string) bool {
 	globalObject := ObjRec.BindingObject
 	existingProp := ObjectHasOwnProperty(globalObject, NewStringPropertyKey(name))
 	if existingProp {
-		status := ObjRec.DeleteBinding(name)
-
-		if status && lo.Contains(g.VarNames, name) {
-			g.VarNames = lo.Filter(g.VarNames, func(v string, _ int) bool {
-				return v != name
-			})
-		}
-		return status
+		return ObjRec.DeleteBinding(name)
 	}
 	return true
 }
@@ -135,11 +104,6 @@ func (g *GlobalEnvironment) HasThisBinding() bool {
 
 func (g *GlobalEnvironment) HasSuperBinding() bool {
 	return false
-}
-
-// 9.1.1.4.10
-func (g *GlobalEnvironment) WithBaseObject() ObjectType {
-	return nil
 }
 
 func (g *GlobalEnvironment) GetThisBinding() Value {

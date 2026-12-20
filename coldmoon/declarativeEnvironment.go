@@ -63,11 +63,6 @@ func (d *DeclarativeEnvironment) HasSuperBinding() bool {
 	return false
 }
 
-// 9.1.1.1.10
-func (d *DeclarativeEnvironment) WithBaseObject() ObjectType {
-	return nil
-}
-
 // 9.1.1.1.3
 func (d *DeclarativeEnvironment) CreateImmutableBinding(name string, strict bool) {
 	d.Bindings[name] = &Binding{

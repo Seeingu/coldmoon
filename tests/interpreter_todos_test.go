@@ -18,12 +18,12 @@ assertEqual(callbacks[2](), 2);
 `)
 }
 
-func TestForInRestoresLexicalEnvironmentAfterAbruptHead(t *testing.T) {
+func TestForOfRestoresLexicalEnvironmentAfterAbruptHead(t *testing.T) {
 	testSource(t, `
 let value = "outer";
 let caught = false;
 try {
-  for (let value in (() => { throw "boom"; })()) {}
+  for (let value of (() => { throw "boom"; })()) {}
 } catch (error) {
   caught = error === "boom";
 }

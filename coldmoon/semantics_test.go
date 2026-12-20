@@ -4,7 +4,7 @@ import "testing"
 
 func TestStaticSemanticsSnapshotsScriptDeclarations(t *testing.T) {
 	script := NewParser(
-		`let lexical = 1; var variable = 2;`,
+		`let lexical = 1; function hoistable() {}`,
 		ParserContext{FileName: "script.js"},
 	).Parse()
 	static := (StaticSemantics{}).AnalyzeScript(script)
@@ -13,8 +13,8 @@ func TestStaticSemanticsSnapshotsScriptDeclarations(t *testing.T) {
 	if len(static.LexicalDeclarations) != 1 {
 		t.Fatalf("lexical declaration count = %d, want 1", len(static.LexicalDeclarations))
 	}
-	if len(static.VarDeclarations) != 1 {
-		t.Fatalf("var-scoped declaration count = %d, want 1", len(static.VarDeclarations))
+	if len(static.HoistableDeclarations) != 1 {
+		t.Fatalf("hoistable declaration count = %d, want 1", len(static.HoistableDeclarations))
 	}
 }
 

@@ -253,12 +253,12 @@ func CreateDynamicFunction(
 		FileName: "Function",
 	})
 	parameters := parameterSym.acceptFn(parser)
+	parser.validateFormalParameters(parameters)
 
 	parser = NewParser(bodyString, ParserContext{
 		FileName: "Function",
 	})
 	body := bodySym.acceptFn(parser)
-	body.Strict = body.FunctionBodyContainsUseStrict()
 
 	parser = NewParser(sourceText, ParserContext{
 		FileName: "Function",

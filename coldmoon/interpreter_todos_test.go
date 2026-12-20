@@ -12,8 +12,7 @@ func TestCreatePerIterationEnvironmentCopiesBindingCells(t *testing.T) {
 	context := &ExecutionContext{
 		Realm: realm,
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  previous,
-			VariableEnvironment: previous,
+			LexicalEnvironment: previous,
 		},
 	}
 	scope := agent.enterExecutionContext(context)
@@ -47,8 +46,7 @@ func TestCreatePerIterationEnvironmentNoBindingsIsNoOp(t *testing.T) {
 	context := &ExecutionContext{
 		Realm: realm,
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  env,
-			VariableEnvironment: env,
+			LexicalEnvironment: env,
 		},
 	}
 	scope := agent.enterExecutionContext(context)

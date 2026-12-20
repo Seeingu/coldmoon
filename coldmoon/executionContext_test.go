@@ -23,8 +23,7 @@ func TestExecutionContextOwnsVMForItsEntireLifetime(t *testing.T) {
 	context := &ExecutionContext{
 		Realm: realm,
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  realm.GlobalEnv,
-			VariableEnvironment: realm.GlobalEnv,
+			LexicalEnvironment: realm.GlobalEnv,
 		},
 	}
 	scope := agent.enterExecutionContext(context)

@@ -24,9 +24,8 @@ type ScriptOrModule interface {
 }
 
 type ExecutionContextAdditionalState struct {
-	LexicalEnvironment  EnvironmentRecord
-	VariableEnvironment EnvironmentRecord
-	PrivateEnvironment  *PrivateEnvironment
+	LexicalEnvironment EnvironmentRecord
+	PrivateEnvironment *PrivateEnvironment
 }
 
 type ExecutionContext struct {

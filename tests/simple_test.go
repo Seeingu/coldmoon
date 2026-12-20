@@ -4,31 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"path/filepath"
-	goruntime "runtime"
 	"testing"
 
 	cr "github.com/Seeingu/coldmoon/runtime"
 
 	. "github.com/Seeingu/coldmoon/coldmoon"
 )
-
-func newTest262Runtime(t *testing.T, realm *Realm) *cr.Test262Runtime {
-	t.Helper()
-	_, sourceFile, _, ok := goruntime.Caller(0)
-	if !ok {
-		t.Fatal("locate tests source file")
-	}
-	suite, err := cr.NewTest262Suite(filepath.Join(filepath.Dir(sourceFile), "..", "test262"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	testRuntime, err := suite.NewRuntime(realm)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return testRuntime
-}
 
 func testSource(t *testing.T, source string) {
 	agent := NewAgent()
@@ -55,10 +36,10 @@ func TestSchedulerRunsTimerBeforeEvaluateReturns(t *testing.T) {
 	realm := agent.CurrentRealm()
 	cr.RegisterTerminalRuntime(realm)
 
-	Evaluate(`var timerRan = false;
+	Evaluate(`let timerRan = false;
 setTimeout(function () { timerRan = true; }, 0);`, realm)
 
-	timerRan := realm.GlobalObject.Get(NewStringPropertyKey("timerRan"))
+	timerRan := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "timerRan", true))
 	if !timerRan.ToBoolean() {
 		t.Fatal("timer callback did not run before Evaluate returned")
 	}
@@ -71,25 +52,14 @@ func TestSchedulerDoesNotReplayPromiseJobsAcrossEvaluations(t *testing.T) {
 	realm := agent.CurrentRealm()
 	cr.RegisterTerminalRuntime(realm)
 
-	Evaluate(`var promiseRuns = 0;
+	Evaluate(`let promiseRuns = 0;
 Promise.resolve(1).then(function () { promiseRuns += 1; });`, realm)
 	Evaluate(`0;`, realm)
 
-	promiseRuns := realm.GlobalObject.Get(NewStringPropertyKey("promiseRuns"))
+	promiseRuns := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "promiseRuns", true))
 	if promiseRuns.String() != "1" {
 		t.Fatalf("promise job ran %s times, want 1", promiseRuns.String())
 	}
-}
-
-func TestDirectEvalUsesCallerLexicalEnvironment(t *testing.T) {
-	testSource(t, `
-function updateThroughEval() {
-    let value = 41;
-    eval("value = value + 1");
-    return value;
-}
-assertEqual(updateThroughEval(), 42);
-`)
 }
 
 func TestClassCallErrorRestoresExecutionContext(t *testing.T) {
@@ -272,7 +242,7 @@ assert(values[0] === 1);`)
 }
 
 func TestFunctionInvocationHelpersDefaultArguments(t *testing.T) {
-	testSource(t, `function count() { return arguments.length; }
+	testSource(t, `function count(...args) { return args.length; }
 assert(count.apply() === 0);
 assert(count.call() === 0);
 const bound = count.bind();
@@ -379,19 +349,6 @@ assertEqual(keys[6], second);
 `)
 }
 
-func TestObjectLegacyAccessorMethods(t *testing.T) {
-	testSource(t, `const object = {};
-function getter() { return 42; }
-function setter(value) { this.stored = value; }
-object.__defineGetter__("value", getter);
-object.__defineSetter__("other", setter);
-assert(object.value === 42);
-assert(object.__lookupGetter__("value") === getter);
-assert(object.__lookupSetter__("other") === setter);
-object.other = 7;
-assert(object.stored === 7);`)
-}
-
 func TestObjectAssignReadsEachSource(t *testing.T) {
 	testSource(t, `const target = { existing: 1 };
 const result = Object.assign(target, { alpha: 2 }, { beta: 3 });
@@ -452,33 +409,6 @@ function Hoisted() {}
 assert(instance.value === 42);`)
 }
 
-func TestTest262IncludesAreLoadedFromFrontmatter(t *testing.T) {
-	agent := NewAgent()
-	InitializeConstants()
-	InitializeHostDefinedRealm(agent, nil)
-	realm := agent.CurrentRealm()
-	testRuntime := newTest262Runtime(t, realm)
-	if err := testRuntime.RegisterIncludes("/*---\nincludes: [nativeFunctionMatcher.js]\n---*/"); err != nil {
-		t.Fatal(err)
-	}
-	Evaluate(`assert(typeof assertNativeFunction === "function");`, realm)
-}
-
-func TestTest262OnlyStrictFlagEnablesStrictMode(t *testing.T) {
-	agent := NewAgent()
-	InitializeConstants()
-	InitializeHostDefinedRealm(agent, nil)
-	realm := agent.CurrentRealm()
-	newTest262Runtime(t, realm)
-	source := `/*---
-flags: [onlyStrict]
----*/
-var receiver;
-(function() { receiver = this; })();
-assert(receiver === undefined);`
-	Evaluate(cr.PrepareTest262Source(source), realm)
-}
-
 func TestBuiltinTypeErrorPanicsBecomeCatchableCompletions(t *testing.T) {
 	testSource(t, `let dateError = false;
 try { Date.prototype.getDate.call({}); } catch (error) {
@@ -490,7 +420,6 @@ assert(dateError);`)
 func TestBuiltinsNormalizeMissingArgumentsToUndefined(t *testing.T) {
 	testSource(t, `
 assert(Number.isNaN(Math.abs()));
-assert(eval() === undefined);
 let reflectError = false;
 try {
     Reflect.apply();
@@ -807,32 +736,26 @@ assertEqual(new Array(0).length, 0);
 assertEqual(new Array("0").length, 1);`)
 }
 
-// TestArrayFromUsesCrossRealmConstructorPrototype verifies the test262 realm
-// hook and GetPrototypeFromConstructor's realm fallback.
+// TestArrayFromUsesCrossRealmConstructorPrototype verifies
+// GetPrototypeFromConstructor's cross-realm fallback without relying on Test262.
 func TestArrayFromUsesCrossRealmConstructorPrototype(t *testing.T) {
 	agent := NewAgent()
 	InitializeConstants()
 	InitializeHostDefinedRealm(agent, nil)
 	realm := agent.CurrentRealm()
-	newTest262Runtime(t, realm)
-	Evaluate(`const other = $262.createRealm().global;
+	cr.RegisterTerminalRuntime(realm)
+
+	otherRealm := CreateRealm(agent)
+	otherGlobal := OrdinaryObjectCreate(agent, otherRealm.Intrinsics.ObjectPrototype, nil)
+	otherRealm.SetRealmGlobalObject(otherGlobal, nil)
+	otherRealm.SetDefaultGlobalBindings()
+	realm.GlobalObject.CreateDataProperty(CMString("otherRealmGlobal").ToPropertyKey(), otherGlobal.ToValue())
+
+	Evaluate(`const other = otherRealmGlobal;
 const C = new other.Function();
 C.prototype = null;
 const result = Array.from.call(C, []);
 assert(Object.getPrototypeOf(result) === other.Object.prototype);`, realm)
-}
-
-// TestForInVarBinding verifies that enumeration assigns each key to the
-// existing var binding instead of evaluating the binding node as an expression.
-func TestForInVarBinding(t *testing.T) {
-	testSource(t, `const object = { a: 1, b: 2 };
-let count = 0;
-for (var key in object) {
-  if (key === "a" || key === "b") {
-    count += 1;
-  }
-}
-assertEqual(count, 2);`)
 }
 
 // TestArrayFromOverwritesConfigurableNonWritableElement verifies that
@@ -960,7 +883,13 @@ Object.defineProperty(array, "length", {
 });
 assertEqual(array.length, 1);
 assertEqual(Object.getOwnPropertyDescriptor(array, "length").writable, false);
-array.length = 2;
+let threw = false;
+try {
+  array.length = 2;
+} catch (error) {
+  threw = error instanceof TypeError;
+}
+assertEqual(threw, true);
 assertEqual(array.length, 1);`)
 }
 
@@ -1209,15 +1138,12 @@ assert(Object.getPrototypeOf(called) === Object.prototype);
 assert(Object.getPrototypeOf(constructed) === Object.prototype);`)
 }
 
-// TestVoidAndSequenceExpressionEvaluation verifies void preserves operand side
-// effects and a comma expression yields its final value.
-func TestVoidAndSequenceExpressionEvaluation(t *testing.T) {
+// TestSequenceExpressionEvaluation verifies a comma expression yields its final
+// value while preserving earlier operand side effects.
+func TestSequenceExpressionEvaluation(t *testing.T) {
 	testSource(t, `let value = 0;
 assert((value = 1, value = 2, value) === 2);
-assert((void (value = 3)) === undefined);
-assertEqual(value, 3);
-const values = [void 0, void 0, void 0];
-assertEqual(values.length, 3);`)
+assertEqual(value, 2);`)
 }
 
 // TestFunctionLengthDoesNotChangeWithIndexedProperties verifies the formal
@@ -1300,55 +1226,38 @@ func TestArrayForEachDefaultsThisArgument(t *testing.T) {
 assertEqual(count, 3);`)
 }
 
-// TestSloppyDuplicateParameters verifies the shared binding takes the last
-// argument while the arguments object retains every indexed value.
-func TestSloppyDuplicateParameters(t *testing.T) {
-	testSource(t, `const result = (function(a, a, a) {
-  return {
-    binding: a,
-    values: [arguments[0], arguments[1], arguments[2]]
-  };
-})(1, 2, 3);
-assertEqual(result.binding, 3);
-assertEqual(result.values[0], 1);
-assertEqual(result.values[1], 2);
-assertEqual(result.values[2], 3);`)
-}
-
-// TestArrayConcatPropagatesArgumentsGetterError verifies element access on a
-// mapped arguments exotic object preserves an abrupt getter completion.
-func TestArrayConcatPropagatesArgumentsGetterError(t *testing.T) {
+// TestArrayConcatPropagatesElementGetterError verifies element access on an
+// array-like spreadable object preserves an abrupt getter completion.
+func TestArrayConcatPropagatesElementGetterError(t *testing.T) {
 	testSource(t, `const sentinel = {};
-const args = (function(a) {
-  return arguments;
-})(1);
+const arrayLike = { length: 1 };
 let calls = 0;
 const getter = function() {
   calls++;
   throw sentinel;
 };
-Object.defineProperty(args, "0", {
+Object.defineProperty(arrayLike, "0", {
   get: getter
 });
-const descriptor = Object.getOwnPropertyDescriptor(args, "0");
-assert(descriptor.get === getter, "mapped argument descriptor getter");
+const descriptor = Object.getOwnPropertyDescriptor(arrayLike, "0");
+assert(descriptor.get === getter, "element descriptor getter");
 let direct = null;
 try {
-  direct = args[0];
+  direct = arrayLike[0];
 } catch (error) {
   direct = error;
 }
-assert(calls === 1, "mapped argument getter call count");
-assert(direct !== null, "direct mapped argument getter throws");
-assert(direct === sentinel, "direct mapped argument getter");
-args[Symbol.isConcatSpreadable] = true;
+assert(calls === 1, "element getter call count");
+assert(direct !== null, "direct element getter throws");
+assert(direct === sentinel, "direct element getter");
+arrayLike[Symbol.isConcatSpreadable] = true;
 let caught = null;
 try {
-  [].concat(args);
+  [].concat(arrayLike);
 } catch (error) {
   caught = error;
 }
-assert(caught === sentinel, "concat mapped argument getter");`)
+assert(caught === sentinel, "concat element getter");`)
 }
 
 // TestArrayConcatRejectsNonObjectConstructor verifies ArraySpeciesCreate
@@ -1435,18 +1344,9 @@ values.forEach(function(value) {
 });`)
 }
 
-// TestForInAssignmentTargetAndEscapedString verifies a bare assignment target
-// in for-in loops and escaped delimiters in string literals.
-func TestForInAssignmentTargetAndEscapedString(t *testing.T) {
-	testSource(t, `var key;
-var seen = false;
-for (key in { visible: 1 }) {
-  if (key === "visible") {
-    seen = true;
-  }
-}
-assert(seen);
-assert('single quote: \'' === "single quote: '");`)
+// TestEscapedStringDelimiter verifies escaped delimiters in string literals.
+func TestEscapedStringDelimiter(t *testing.T) {
+	testSource(t, `assert('single quote: \'' === "single quote: '");`)
 }
 
 // TestBooleanWrapperKeepsItsExoticIdentity verifies fallback
@@ -1686,7 +1586,7 @@ setTimeout(() => {
     assert(a === 2)
 }, 0);
 a=3`,
-		`2 == 1;
+		`2 === 1;
 2 > 1;
 false || 1;
 true && 1;
@@ -1713,19 +1613,19 @@ let c = a + b + b;
 'hello' + a + "world";
 c += a + b;
 a ? b : c;
-var d = 1 ?	2 : 3;`,
+const d = 1 ?	2 : 3;`,
 		`function toString(a) {
 	return a;
 }
 let a = toString(10);
 a + 'hello';`,
 		`let a = 1;
-for (var i = 0; i < 3; i++) {
+for (let i = 0; i < 3; i++) {
 	a += i;
 }
 assert(a === 4);`,
-		`var a = [];
-var a = [1,2,3];
+		`let a = [];
+a = [1,2,3];
 a[4294967295] = "not an array element";
 a[4294967295];`,
 		`const a = {
@@ -1746,8 +1646,8 @@ if (Object.prototype.hasOwnProperty.call(desc, 'enumerable')) {
 a;`,
 		`
 assert(Boolean(function() {}()) === false);
-assert(typeof Boolean(void 0) === "boolean");
-void 0;
+assert(typeof Boolean(undefined) === "boolean");
+undefined;
 `,
 		`const sab = new SharedArrayBuffer(1024);
 const ta = new Uint8Array(sab);
@@ -1829,7 +1729,7 @@ assert(generator.next().value === 2); // 2
 `,
 		`
 const a = [1,2,3]
-for (const i in a) {
+for (const i of Object.keys(a)) {
 	assert(i === '0' || i === '1' || i === '2');
 }
 
@@ -2042,7 +1942,7 @@ assertEqual(proxy2.message2, "world"); // world
 `,
 		`
 let a = 1;
-for (var i = 0; i < 3; i++) {
+for (let i = 0; i < 3; i++) {
 	a += i;
 }
 assert(a === 4);
@@ -2059,7 +1959,7 @@ true;
 false;
 null;
 2;
-assert(2 != 1);
+assert(2 !== 1);
 assert(2 > 1);
 assert(2 >= 2);
 assert(2 < 31);

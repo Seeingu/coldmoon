@@ -29,10 +29,10 @@ assertEqual(Array.prototype.toLocaleString.call(2), "", "toLocaleString boxes a 
 // into an object.
 func TestP0TypedArraySortWithoutComparator(t *testing.T) {
 	testSource(t, `
-var u8 = new Uint8Array([3, 1, 2]);
+const u8 = new Uint8Array([3, 1, 2]);
 u8.sort();
 assertEqual(u8.join(","), "1,2,3", "sort without comparator");
-var sorted = new Float64Array([2.5, 0.5, -1]).toSorted();
+const sorted = new Float64Array([2.5, 0.5, -1]).toSorted();
 assertEqual(sorted.join(","), "-1,0.5,2.5", "toSorted without comparator");
 `)
 }
@@ -45,7 +45,7 @@ func TestP0TypedArrayFromPrimitiveAndZeroLength(t *testing.T) {
 	testSource(t, `
 assertEqual(Uint8Array.from(5)[0], undefined, "from(5) produces an empty array");
 assertEqual(Uint8Array.from({})[0], undefined, "from({}) produces an empty array");
-var zero = new Uint8Array(0);
+const zero = new Uint8Array(0);
 assertEqual(zero.join(""), "", "zero-length typed array is usable");
 `)
 }
@@ -57,7 +57,7 @@ func TestP0ObjectIsBigInt(t *testing.T) {
 assert(Object.is(1n, 1n), "Object.is same BigInt");
 assert(!Object.is(1n, 2n), "Object.is different BigInt");
 assert(!Object.is(1n, 1), "Object.is does not cross Number/BigInt");
-var set = new Set();
+const set = new Set();
 set.add(1n);
 assert(set.has(1n), "Set uses SameValueZero for BigInt");
 assert(!set.has(2n), "Set distinguishes BigInt values");
@@ -71,7 +71,7 @@ assert(!set.has(2n), "Set distinguishes BigInt values");
 // completes normally while the pending promise stays unresolved.
 func TestP0NeverSettlingAwaitDoesNotDeadlock(t *testing.T) {
 	testSource(t, `
-var completed = false;
+let completed = false;
 async function f() { await new Promise(function () {}); }
 f();
 completed = true;
@@ -90,11 +90,11 @@ func TestP0AwaitResumesFromTimer(t *testing.T) {
 	realm := agent.CurrentRealm()
 	cr.RegisterTerminalRuntime(realm)
 
-	Evaluate(`var resolved = false;
+	Evaluate(`let resolved = false;
 async function f() { await new Promise(function (r) { setTimeout(function () { r(1); }, 0); }); resolved = true; }
 f();`, realm)
 
-	resolved := realm.GlobalObject.Get(NewStringPropertyKey("resolved"))
+	resolved := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "resolved", true))
 	if !resolved.ToBoolean() {
 		t.Fatal("timer did not wake the awaited continuation before Evaluate returned")
 	}
@@ -113,7 +113,7 @@ func TestP0ModuleFunctionsReadModuleBindings(t *testing.T) {
 // that JavaScript can observe.
 func TestP0AssertThrowsCatchableError(t *testing.T) {
 	testSource(t, `
-var caught = null;
+let caught = null;
 try {
   assert(false, "boom");
 } catch (e) {
@@ -129,19 +129,19 @@ assert(caught instanceof Error, "assert throws a catchable Error");
 // resizable buffers.
 func TestP0DataViewConstructor(t *testing.T) {
 	testSource(t, `
-var ab = new ArrayBuffer(8);
-var dv = new DataView(ab);
+const ab = new ArrayBuffer(8);
+const dv = new DataView(ab);
 assertEqual(dv.byteLength, 8, "auto byteLength over fixed-length buffer");
 assertEqual(dv.byteOffset, 0, "byteOffset");
 assert(dv.buffer === ab, "viewed buffer");
-var dv2 = new DataView(ab, 2, 4);
+const dv2 = new DataView(ab, 2, 4);
 assertEqual(dv2.byteLength, 4, "explicit byteLength");
 assertEqual(dv2.byteOffset, 2, "explicit byteOffset");
-var threw = false;
+let threw = false;
 try { new DataView(ab, 6, 4); } catch (e) { threw = e instanceof RangeError; }
 assert(threw === true, "out-of-bounds byteLength throws RangeError");
-var rb = new ArrayBuffer(8, { maxByteLength: 16 });
-var rdv = new DataView(rb, 2);
+const rb = new ArrayBuffer(8, { maxByteLength: 16 });
+const rdv = new DataView(rb, 2);
 assertEqual(rdv.byteLength, 6, "resizable buffer defaults to the remainder");
 `)
 }

@@ -819,7 +819,7 @@ func syntaxContainsTopLevelAwait(node reflect.Value, visited map[uintptr]bool) b
 			switch syntaxNode := node.Interface().(type) {
 			case *AwaitExpression:
 				return true
-			case *ForInOfStatement:
+			case *ForOfStatement:
 				if syntaxNode.IsAwait {
 					return true
 				}
@@ -956,9 +956,8 @@ func (s *SourceTextModule) InitializeEnvironment() (co CompletionValue) {
 		ScriptOrModule: s,
 		ch:             make(chan struct{}),
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  env,
-			VariableEnvironment: env,
-			PrivateEnvironment:  nil,
+			LexicalEnvironment: env,
+			PrivateEnvironment: nil,
 		},
 	}
 	s.Context = moduleContext
@@ -982,22 +981,6 @@ func (s *SourceTextModule) InitializeEnvironment() (co CompletionValue) {
 		name, function, ok := instantiateModuleFunctionDeclaration(agent, declaration, env)
 		if ok {
 			env.InitializeBinding(name, function.ToValue())
-		}
-	}
-
-	varDeclarations := moduleVarScopedDeclarations(code)
-	declaredVarNames := make(map[string]bool)
-
-	for _, varDeclaration := range varDeclarations {
-		for _, boundName := range varDeclaration.BoundNames() {
-			varName := string(boundName)
-			if _, ok := declaredVarNames[varName]; !ok {
-				if !env.HasBinding(varName) {
-					env.CreateMutableBinding(varName, false)
-					env.InitializeBinding(varName, UndefinedValue)
-				}
-				declaredVarNames[varName] = true
-			}
 		}
 	}
 
@@ -1054,27 +1037,6 @@ func moduleLexicallyScopedDeclarations(code *Module) (declarations []moduleScope
 				declarations = append(declarations, moduleScopedDeclaration{
 					boundNames: []IdentifierName{"*default*"},
 				})
-			}
-		case *ModuleItemImportDeclaration:
-			continue
-		default:
-			panic("unreachable")
-		}
-	}
-	return declarations
-}
-
-func moduleVarScopedDeclarations(code *Module) (declarations []*VariableDeclaration) {
-	for _, item := range code.ModuleItemList {
-		switch item := item.(type) {
-		case *ModuleItemStatementListItem:
-			statementItem, ok := item.StatementListItem.(*StatementListItemStatement)
-			if ok {
-				declarations = append(declarations, statementItem.Statement.VarScopedDeclarations()...)
-			}
-		case *ModuleItemExportDeclaration:
-			if item.VariableStatement != nil {
-				declarations = append(declarations, item.VariableStatement.VarScopedDeclarations()...)
 			}
 		case *ModuleItemImportDeclaration:
 			continue
@@ -1167,8 +1129,7 @@ func (s *SourceTextModule) ExecuteModule(capability *PromiseCapability) (co Comp
 		ScriptOrModule: s,
 		ch:             make(chan struct{}),
 		ECMAScriptCode: &ExecutionContextAdditionalState{
-			LexicalEnvironment:  s.Environment,
-			VariableEnvironment: s.Environment,
+			LexicalEnvironment: s.Environment,
 		},
 	}
 	s.Context = moduleContext

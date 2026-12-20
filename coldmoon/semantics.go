@@ -4,7 +4,6 @@ package coldmoon
 // parsed. Runtime evaluation consumes this record instead of rediscovering
 // static facts through AST interface assertions.
 type ScriptStaticSemantics struct {
-	VarDeclarations       []*VariableDeclaration
 	LexicalDeclarations   []Declaration
 	HoistableDeclarations []DeclarationHoistable
 }
@@ -12,7 +11,6 @@ type ScriptStaticSemantics struct {
 // FunctionBodyStaticSemantics is the declaration snapshot for a function body.
 type FunctionBodyStaticSemantics struct {
 	ParameterNames        []IdentifierName
-	VarDeclarations       []*VariableDeclaration
 	HoistableDeclarations []DeclarationHoistable
 	LexicalDeclarations   []Declaration
 	LexicalNames          []IdentifierName
@@ -23,7 +21,6 @@ type ModuleStaticSemantics struct {
 	RequestedModules []string
 	ImportEntries    []ImportEntryRecord
 	ExportEntries    []ExportEntry
-	VarDeclarations  []*VariableDeclaration
 }
 
 // StaticSemantics owns whole-program declaration and module queries.
@@ -31,9 +28,7 @@ type StaticSemantics struct{}
 
 // AnalyzeScript computes the static facts used by script instantiation.
 func (StaticSemantics) AnalyzeScript(script *Script) ScriptStaticSemantics {
-	result := ScriptStaticSemantics{
-		VarDeclarations: script.StatementList.VarScopedDeclarations(),
-	}
+	result := ScriptStaticSemantics{}
 	for _, item := range script.StatementList {
 		declarationItem, ok := item.(*StatementListItemDeclaration)
 		if !ok {
@@ -57,7 +52,6 @@ func (StaticSemantics) AnalyzeFunctionBody(
 ) FunctionBodyStaticSemantics {
 	return FunctionBodyStaticSemantics{
 		ParameterNames:        parameters.BoundNames(),
-		VarDeclarations:       body.VarScopedDeclarations(),
 		HoistableDeclarations: body.StatementList.HoistableDeclarations(),
 		LexicalDeclarations:   body.StatementList.LexicalDeclarations(),
 		LexicalNames:          body.LexicallyDeclaredNames(),
@@ -70,7 +64,6 @@ func (StaticSemantics) AnalyzeModule(module *Module) ModuleStaticSemantics {
 		RequestedModules: module.moduleRequests(),
 		ImportEntries:    module.importEntries(),
 		ExportEntries:    module.exportEntries(),
-		VarDeclarations:  module.ModuleItemList.VarScopedDeclarations(),
 	}
 }
 

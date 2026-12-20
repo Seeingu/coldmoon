@@ -109,21 +109,16 @@ These invariants are covered by scheduler contract tests in
 ## Execution contexts and VMs
 
 An execution context is entered through one Agent-owned transition. Ordinary
-script, function, builtin, eval, and module execution receives an
+script, function, builtin, and module execution receives an
 `ExecutionContextScope` and defers `Leave`; early returns and panics therefore
 cannot silently leak a frame. Generator and async lifecycles use the matching
 resume and suspend transitions because their frame lifetime crosses a lexical
 call boundary.
 
 The transition creates the context's VM on first entry. `RunNode` reuses that
-VM and only applies node-local strictness for the duration of an evaluation.
-This gives mutable interpreter state one owner and preserves it across nested
+VM directly under Coldmoon's unconditionally strict lexical scope model. This
+gives mutable interpreter state one owner and preserves it across nested
 evaluation without allowing it to leak into the next context.
-
-Direct eval selects its lexical, variable, and private environments before
-entering the eval context, then evaluates the parsed script in that context.
-It does not call the top-level script entry point, which would replace those
-environments with the Realm global environment.
 
 ## Builtin invocation and completions
 
@@ -225,9 +220,9 @@ Runtime instantiation consumes those records instead of rediscovering facts
 through scattered AST assertions.
 
 `RuntimeSemantics` owns Evaluation for the current execution context and its VM.
-`RunNode` applies temporary strictness and delegates to that owner. Concrete AST
-structs explicitly implement their runtime methods; they no longer anonymously
-embed `ASTNode` merely to satisfy the interface through nil method promotion.
+`RunNode` delegates directly to that owner. Concrete AST structs explicitly
+implement their runtime methods; they no longer anonymously embed `ASTNode`
+merely to satisfy the interface through nil method promotion.
 
 ## Test262 lifecycle
 

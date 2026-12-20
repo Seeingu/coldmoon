@@ -375,7 +375,7 @@ func (b *BaseValue) TypeString() string {
 	case *undefinedValue:
 		return "undefined"
 	case *nullValue:
-		return "object"
+		return "null"
 	case *BooleanValue:
 		return "boolean"
 	case *NumberValue:

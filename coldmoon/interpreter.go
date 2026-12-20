@@ -7,11 +7,7 @@ import (
 )
 
 type VM struct {
-	agent                 *Agent
-	containedInStrictCode bool
-	// IsJSONParse handle is parsed from JSON.parse
-	// 25.5.1: Step 7
-	IsJSONParse bool
+	agent *Agent
 }
 
 func NewVM2(agent *Agent) *VM {
@@ -327,31 +323,9 @@ func (v *VM) ApplyStringOrNumericBinaryOperator(left, right Value, op BinaryOper
 // spec: 13.3.6.2
 func (v *VM) EvaluateCall(fun, ref Value, arguments []Value) (co CompletionValue) {
 	agent := v.agent
-	if rr, ok := ref.ReferenceRecord(); ok &&
-		!rr.IsPropertyReference() &&
-		rr.ReferencedName.String == "eval" &&
-		SameValue(fun, agent.CurrentRealm().Intrinsics.Eval.ToValue()) {
-		x := Value(UndefinedValue)
-		if len(arguments) > 0 {
-			x = argumentAt(arguments, 0)
-		}
-		return PerformEval(agent, x, v.containedInStrictCode, true)
-	}
-	var thisValue Value
-	if rr, ok := ref.ReferenceRecord(); ok {
-		if rr.IsPropertyReference() {
-			thisValue = rr.GetThisValue()
-		} else {
-			refEnv, ok := rr.Base.Env()
-			Assert(ok)
-			if o := refEnv.WithBaseObject(); o != nil {
-				thisValue = o.ToValue()
-			} else {
-				thisValue = UndefinedValue
-			}
-		}
-	} else {
-		thisValue = UndefinedValue
+	var thisValue Value = UndefinedValue
+	if rr, ok := ref.ReferenceRecord(); ok && rr.IsPropertyReference() {
+		thisValue = rr.GetThisValue()
 	}
 	if !fun.IsObject() {
 		co.err = agent.ThrowTypeError("function is not an object")
@@ -410,12 +384,12 @@ func (v *VM) ForBodyEvaluation(
 	}
 }
 
-// ForInOfHeadEvaluation
+// ForOfHeadEvaluation
 // spec: 14.7.5.6
-func (v *VM) ForInOfHeadEvaluation(
+func (v *VM) ForOfHeadEvaluation(
 	uninitializedBoundNames []string,
 	expr Expression,
-	iterationKind ForInOfIterationKind,
+	iteratorKind IteratorKind,
 ) (co Completion[*IteratorRecord]) {
 	agent := v.agent
 	oldEnv := v.RunningLexicalEnvironment()
@@ -441,44 +415,21 @@ func (v *VM) ForInOfHeadEvaluation(
 	if isAbrupt {
 		return rt
 	}
-	if iterationKind == ForInOfIterationKindEnumerate {
-		if IsUndefinedOrNil(exprValue) || exprValue == NullValue {
-			co.t = CompletionTypeBreak
-			return
-		}
-		obj := exprValue.ToObject(agent).value
-		iterator := obj.EnumerateObjectProperties()
-		nextMethod := ReturnAssertNormal(GetV(agent, iterator.ToValue(), NewStringPropertyKey("next")))
-		co.value = &IteratorRecord{
-			Iterator:   iterator,
-			NextMethod: nextMethod,
-		}
-		return
-	} else {
-		var iteratorKind IteratorKind
-		if iterationKind == ForInOfIterationKindAsyncIterate {
-			iteratorKind = IteratorKindAsync
-		} else {
-			iteratorKind = IteratorKindSync
-		}
-		value, isAbrupt, rt := ReturnIfAbrupt(GetIterator(agent, exprValue, iteratorKind), co)
-		if isAbrupt {
-			return rt
-		}
-		co.value = value
-		return
+	value, isAbrupt, rt := ReturnIfAbrupt(GetIterator(agent, exprValue, iteratorKind), co)
+	if isAbrupt {
+		return rt
 	}
+	co.value = value
+	return
 }
 
-// ForInOfBodyEvaluation
+// ForOfBodyEvaluation
 // spec: 14.7.5.7
-// iteratorKind is optional
-func (v *VM) ForInOfBodyEvaluation(
+func (v *VM) ForOfBodyEvaluation(
 	lhs ASTNode,
 	stmt Statement,
 	iteratorRecord *IteratorRecord,
-	iterationKind ForInOfIterationKind,
-	lhsKind ForInOfLhsKind,
+	lhsKind ForOfLhsKind,
 	labelSet LabelSet,
 	iteratorKind IteratorKind,
 ) (co CompletionValue) {
@@ -487,8 +438,6 @@ func (v *VM) ForInOfBodyEvaluation(
 	var V Value = UndefinedValue
 	destructuring := false
 	switch lhs := lhs.(type) {
-	case *ForBinding:
-		destructuring = lhs.BindingPattern != nil
 	case *ForDeclaration:
 		destructuring = lhs.ForBinding.BindingPattern != nil
 	case *LeftHandSideExpression:
@@ -531,38 +480,27 @@ func (v *VM) ForInOfBodyEvaluation(
 		}
 		var status CompletionValue
 		iterationEnvActive := false
-		if lhsKind == ForInOfLhsKindAssignment || lhsKind == ForInOfLhsKindVarBinding {
+		if lhsKind == ForOfLhsKindAssignment {
 			if destructuring {
-				if lhsKind == ForInOfLhsKindAssignment {
-					assignmentPattern, ok := lhs.(*LeftHandSideExpression)
-					if !ok {
-						expression, expressionOK := lhs.(Expression)
-						if !expressionOK {
-							return co.ThrowTypeError(agent, "for-in/of destructuring target is not an expression")
-						}
-						assignmentPattern = &LeftHandSideExpression{Expression: expression}
+				assignmentPattern, ok := lhs.(*LeftHandSideExpression)
+				if !ok {
+					expression, expressionOK := lhs.(Expression)
+					if !expressionOK {
+						return co.ThrowTypeError(agent, "for-of destructuring target is not an expression")
 					}
-					status = assignmentPattern.DestructuringAssignmentEvaluation(v, nextValue)
-				} else {
-					binding := lhs.(*ForBinding)
-					status = binding.BindingPattern.BindingInitialization(v, nextValue, nil)
+					assignmentPattern = &LeftHandSideExpression{Expression: expression}
 				}
+				status = assignmentPattern.DestructuringAssignmentEvaluation(v, nextValue)
 			} else {
-				if lhsKind == ForInOfLhsKindVarBinding {
-					lhsName := lhs.(*ForBinding).BindingIdentifier
-					lhsRef := agent.ResolveBinding(lhsName, nil, true)
-					status = lhsRef.PutValue(agent, nextValue)
+				lhsValue := lhs.Evaluation(v)
+				if lhsValue.IsAbrupt() {
+					status = lhsValue
 				} else {
-					lhsValue := lhs.Evaluation(v)
-					if lhsValue.IsAbrupt() {
-						status = lhsValue
+					lhsRef, ok := lhsValue.value.ReferenceRecord()
+					if !ok {
+						status = co.ThrowTypeError(agent, "for-of target is not assignable")
 					} else {
-						lhsRef, ok := lhsValue.value.ReferenceRecord()
-						if !ok {
-							status = co.ThrowTypeError(agent, "for-in target is not assignable")
-						} else {
-							status = lhsRef.PutValue(agent, nextValue)
-						}
+						status = lhsRef.PutValue(agent, nextValue)
 					}
 				}
 			}
@@ -583,9 +521,6 @@ func (v *VM) ForInOfBodyEvaluation(
 			if iterationEnvActive {
 				v.SetRunningLexicalEnvironment(oldEnv)
 			}
-			if iterationKind == ForInOfIterationKindEnumerate {
-				return status
-			}
 			if iteratorKind == IteratorKindAsync {
 				return iteratorRecord.AsyncIteratorClose(agent, status)
 			}
@@ -596,17 +531,11 @@ func (v *VM) ForInOfBodyEvaluation(
 			agent.RunningExecutionContext().ECMAScriptCode.LexicalEnvironment = oldEnv
 		}
 		if !LoopContinues(result, labelSet) {
-			if iterationKind == ForInOfIterationKindEnumerate {
-				return loopResult(result, V, labelSet)
-			} else {
-				Assert(iterationKind == ForInOfIterationKindIterate ||
-					iterationKind == ForInOfIterationKindAsyncIterate)
-				result = loopResult(result, V, labelSet)
-				if iteratorKind == IteratorKindAsync {
-					return iteratorRecord.AsyncIteratorClose(agent, result)
-				}
-				return iteratorRecord.IteratorClose(result)
+			result = loopResult(result, V, labelSet)
+			if iteratorKind == IteratorKindAsync {
+				return iteratorRecord.AsyncIteratorClose(agent, result)
 			}
+			return iteratorRecord.IteratorClose(result)
 		}
 		if result.value != nil {
 			V = result.value
@@ -720,17 +649,5 @@ func UpdateEmpty(result CompletionValue, V Value) CompletionValue {
 
 func RunNode(agent *Agent, node ASTNode) (co Completion[Value]) {
 	runtimeSemantics := newRuntimeSemantics(agent)
-	vm2 := runtimeSemantics.vm
-	previousStrict := vm2.containedInStrictCode
-	defer func() {
-		vm2.containedInStrictCode = previousStrict
-	}()
-	if functionBody, ok := node.(*FunctionBody); ok {
-		vm2.containedInStrictCode = functionBody.Strict
-	}
-	if _, ok := node.(*Module); ok {
-		// Module code is always strict, regardless of directive prologues.
-		vm2.containedInStrictCode = true
-	}
 	return runtimeSemantics.Evaluate(node)
 }
