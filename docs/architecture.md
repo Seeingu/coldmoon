@@ -1,9 +1,11 @@
 # Coldmoon architecture
 
-Coldmoon separates ECMAScript semantics in `coldmoon` from host bindings in
-`runtime`. The core package owns language state such as Agents, Realms,
-execution contexts, objects, promises, and module records. Host packages install
-terminal and Test262 globals without owning language execution.
+Coldmoon separates its modernized strict JavaScript execution semantics and
+native zero-config TypeScript parser/type-checker in `coldmoon` from host
+bindings in `runtime`. The core package owns language state such as Agents,
+Realms, execution contexts, objects, promises, and module records. Host packages
+install terminal bindings, timers, filesystem module loading, and optional
+Test262 harness helpers without owning language execution.
 
 ## CLI orchestration
 
@@ -170,8 +172,12 @@ loading, so every edge in a cyclic graph converges on the same record.
 
 The language core knows neither filesystem paths nor file-reading APIs.
 `runtime.FilesystemModuleLoader` implements the terminal/Test262 host seam and
-uses absolute cleaned paths as identities. Other hosts can supply embedded or
-network-backed loaders without changing parsing, linking, or evaluation.
+uses absolute cleaned paths as identities. It resolves explicit ESM extensions
+(`.ts`, `.mts`, `.js`, `.mjs`) and, when a TypeScript module imports a `.js` or
+`.mjs` specifier whose exact file does not exist on disk, falls back to the
+sibling `.ts` or `.mts` file so both specifiers converge on the real on-disk
+canonical identity. Other hosts can supply embedded or network-backed loaders
+without changing parsing, linking, or evaluation.
 
 Per-module `LoadedModules` maps retain specifier edges required by ECMAScript
 algorithms, while canonical ownership and deduplication live only in
@@ -228,24 +234,29 @@ through scattered AST assertions.
 implement their runtime methods; they no longer anonymously embed `ASTNode`
 merely to satisfy the interface through nil method promotion.
 
-## Test262 lifecycle
+## Test262 harness helpers
 
-`Test262Suite` requires an explicit, validated checkout root. A
-`Test262Runtime` owns the harness set for one Realm, so its lifetime is ordinary
-Go ownership rather than a global Realm-keyed map with manual release.
+`runtime` retains `Test262Suite`, `Test262Runtime`, and `Test262Runner` as
+bounded, opt-in harness utilities. `Test262Suite` requires an explicit,
+validated checkout root. A `Test262Runtime` owns the harness set for one Realm,
+so its lifetime is ordinary Go ownership rather than a global Realm-keyed map
+with manual release.
 
 `Test262Runner` creates an isolated Agent/Realm per case and returns through a
 buffered result channel with a per-file context deadline. Its cache keys include
-the runner version, portable suite-relative path, and test contents. The full
-coverage scan is opt-in through `make test262`; ordinary `go test ./...` remains
-bounded.
+the runner version, portable suite-relative path, and test contents. Coldmoon no
+longer tracks full Test262 conformance because its modernized language profile
+intentionally drops legacy ECMAScript constructs and quirks; see
+[docs/language-modernization.md](language-modernization.md).
 
 ## Verification policy
 
 Each deep module has focused contract tests and participates in the ordinary
-package regression and race checks. The Test262 coverage suite is a separate,
-explicit compatibility run because its thousands of cases and persistent cache
-have a different lifecycle from unit and integration tests.
+package regression and race checks (`make test`, `make race`, and
+`make cli-smoke`). GitHub Actions (`.github/workflows/build.yml`) runs
+`make build` and `make cli-smoke`, while `.githooks/pre-push` enforces
+`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`
+on pushes to `main`.
 
 Each module should expose a small interface, keep implementation details local,
 and add an adapter seam only when at least two real implementations exist.

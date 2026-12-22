@@ -1,3 +1,5 @@
+// Command coldmoon is the CLI and REPL for Coldmoon, a modernized strict
+// JavaScript and zero-config TypeScript runtime written in pure Go.
 package main
 
 import (

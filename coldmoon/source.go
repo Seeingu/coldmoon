@@ -17,7 +17,7 @@ type parseFailure struct {
 
 func (f *parseFailure) Error() string { return f.message }
 
-// SourceKind selects the ECMAScript grammar used for a Source.
+// SourceKind selects whether a Source is parsed as a script or an ES module.
 type SourceKind uint8
 
 const (
@@ -79,8 +79,8 @@ type SourceSpan struct {
 	End   Position
 }
 
-// Diagnostic is a stable, non-panicking representation of an expected source
-// or JavaScript execution failure.
+// Diagnostic is a stable, non-panicking representation of an expected syntax,
+// static type, link, or runtime failure.
 type Diagnostic struct {
 	Category   DiagnosticCategory
 	ErrorName  string

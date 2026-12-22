@@ -1,22 +1,39 @@
 # coldmoon
 
-[In Development], A JavaScript runtime
+A modernized strict JavaScript and zero-config TypeScript runtime written in pure Go.
 
 <picture>
     <img alt="Coldmoon"
-         src="https://raw.githubusercontent.com/Seeingu/coldmoon/spec/_assets/icon.webp"
+         src="_assets/icon.webp"
          width="50%">
 </picture>
 
-## Build
+Coldmoon pairs a minimal, 26-keyword strict JavaScript core with native, `tsconfig`-free TypeScript execution and a built-in static type checker. It ships both as a standalone CLI/REPL and as a Go-embeddable engine with clean boundaries between language execution and host bindings.
 
-Install the current module directly with Go:
+## Highlights
+
+- **Modernized Strict JS Core** — Standard modern JavaScript syntax (`let`/`const`, classes, ES modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements) with legacy baggage removed:
+  - Always strict mode with a single lexical scope (`var` and `with` removed)
+  - Strict equality only (`===`/`!==`; loose `==`/`!=` is rejected at parse time)
+  - Fixed `typeof null === "null"` and immutable global `undefined`, `NaN`, and `Infinity`
+  - 26 reserved keywords (down from 45); `void`, `debugger`, `do`, `delete`, `in`/`for...in`, `eval`, magic `arguments`, and Annex B object quirks removed
+- **Zero-Config Native TypeScript** — Run and type-check `.ts` and `.mts` files directly (or inline, stdin, and REPL via `--ts`) with no `tsconfig.json` and no external transpiler:
+  - Always-strict built-in static type checker that reports errors before any user code executes
+  - Runtime `enum` and `const enum` support (including reverse mappings for numeric members)
+  - Explicit module type syntax (`verbatimModuleSyntax`) with type-only imports omitted from the runtime module graph
+  - Explicit ESM resolution with `.js`/`.mjs` → `.ts`/`.mts` fallback and seamless JS↔TS module interop
+  - Zero extra reserved keywords; legacy TS forms (runtime `namespace`, CommonJS `import = require`/`export =`, `<Type>expr`, constructor parameter properties) are intentionally rejected
+- **Go-Embeddable Engine & Standalone CLI/REPL** — Separated language core (`coldmoon`), host bindings (`runtime`), and command boundary (`internal/cli`) with a typed, non-panicking `Diagnostic` seam, an Agent-owned event scheduler, a Realm-local `ModuleGraph`, a stateful WHATWG-style `console`, and a stateful JS/TS REPL.
+
+## Quick Start
+
+Install directly with Go:
 
 ```bash
 go install github.com/Seeingu/coldmoon@latest
 ```
 
-To build from a checkout:
+Or build from source:
 
 ```bash
 git clone https://github.com/Seeingu/coldmoon.git
@@ -24,53 +41,51 @@ cd coldmoon
 make build
 ```
 
-The executable is written to `bin/coldmoon` (`bin/coldmoon.exe` when Go's
-`GOEXE` is `.exe`). `make build-all` remains an alias for `make build`.
-
-Run the test suite, race checks, and the CLI smoke test with:
+The executable is written to `bin/coldmoon` (`bin/coldmoon.exe` when Go's `GOEXE` is `.exe`). `make build-all` remains an alias for `make build`.
 
 ```bash
-make test
-make race
-make cli-smoke
+# Run a TypeScript or JavaScript module (auto-detected by file extension)
+coldmoon app.ts
+coldmoon app.js
+
+# Parse and type-check a TypeScript module without executing
+coldmoon --check app.ts
+
+# Evaluate inline TypeScript and print its result
+coldmoon --ts -p 'enum Dir { Up, Down }; Dir[Dir.Down]'
+
+# Start the interactive REPL (add --ts for TypeScript mode)
+coldmoon
+coldmoon --ts
 ```
-
-CI runs both `make test` and `make race` before the CLI smoke test.
-
-## Embedding
-
-For Go embedders, `Source.Name` is now diagnostic-only. `EvaluateSource` treats
-module input as temporary; callers that previously relied on `Source.Name` as a
-module cache key should migrate to `EvaluateSourceWithModuleIdentity` and pass
-the same canonical identity returned by their module loader.
 
 ## CLI
 
 ```text
-coldmoon [options] [file|-] [arguments...]
+coldmoon - modernized strict JavaScript & zero-config TypeScript runtime
+
+Usage:
+  coldmoon [options] [file|-] [arguments...]
+  coldmoon -e <code> [arguments...]
+  coldmoon -p <code> [arguments...]
 
 Options:
-  -e, --eval <source>          Evaluate source text
-  -p, --print <source>         Evaluate source text and print its result
-  -i, --interactive            Enter the REPL after successful evaluation
-      --check                  Parse (and type-check TypeScript) without executing
-      --input-type <type>      Treat batch input as script or module
-      --ts                     Enable TypeScript mode for inline, stdin, or REPL input
-  -h, --help                   Print usage
-  -v, --version                Print the Coldmoon version
-      --                       End option parsing
+  -e, --eval <code>             Evaluate code
+  -p, --print <code>            Evaluate code and print its result
+  -i, --interactive             Enter the REPL after initial input
+      --check                   Parse (and type-check TypeScript) without executing
+      --input-type <type>       Treat input as script or module
+      --ts                      Enable TypeScript mode for inline, stdin, or REPL input
+  -h, --help                    Show this help
+  -v, --version                 Show version information
+      --                        End option parsing
 ```
 
-The first file operand ends option parsing; every remaining token is passed to
-the program unchanged. With `--eval` or `--print`, the first non-option after
-the source starts the program argument list. Use `--` before a program argument
-that begins with `-`.
+The first file operand ends option parsing; every remaining token is passed to the program unchanged. With `-e`/`--eval` or `-p`/`--print`, the first non-option after the code starts the program argument list. Use `--` before a program argument that begins with `-`.
 
-Version output comes from Go build metadata. Local builds are identified as
-`devel` and include the short revision and dirty state when that information is
-available.
+Version output comes from Go build metadata. Local builds are identified as `devel` and include the short revision and dirty state when that information is available.
 
-Batch input uses these defaults:
+### Input defaults & syntax mode
 
 | Input source | Default type | `process.argv` |
 | --- | --- | --- |
@@ -80,67 +95,113 @@ Batch input uses these defaults:
 | implicit non-TTY stdin | script | `[executableAbsolutePath]` |
 | TTY REPL | script | `[executableAbsolutePath]` |
 
-`--input-type script|module` overrides the type for batch input. The REPL is
-always a script. With no file or inline source, Coldmoon reads all of stdin once
-when stdin is not a TTY, and opens the REPL when it is a TTY. Piped input never
-prints prompts. Relative imports in a file resolve from that file's directory;
-relative imports in inline or stdin modules resolve from the invocation working
-directory.
+- `--input-type script|module` overrides the type for batch input; the REPL is always a script.
+- File inputs select syntax mode by extension: `.ts` and `.mts` (including `.d.ts`) automatically use `SyntaxTS`, while `.js` and `.mjs` use `SyntaxJS`.
+- `--ts` enables TypeScript mode (`SyntaxTS`) for inline, stdin, file, or REPL input.
+- With no file or inline source, Coldmoon reads all of stdin once when stdin is not a TTY, and opens the REPL when it is a TTY. Piped input never prints prompts.
+- Relative imports in a file resolve from that file's directory; relative imports in inline or stdin modules resolve from the invocation working directory.
 
-`--eval` and `--print` are mutually exclusive. `--check` cannot be combined
-with `--print` or `--interactive`; `--print` cannot evaluate modules; and
-explicit stdin (`-`) cannot be combined with `--interactive`. When
-`--interactive` follows a file, eval, or print operation, the REPL opens in the
-same Realm only if that operation succeeds. Syntax checking parses only the
-entry source: it neither executes it nor loads imported modules.
+### Option constraints
+
+- `-e`/`--eval` and `-p`/`--print` are mutually exclusive.
+- `--check` cannot be combined with `-p`/`--print` or `-i`/`--interactive`.
+- `-p`/`--print` cannot evaluate modules.
+- Explicit stdin (`-`) cannot be combined with `-i`/`--interactive`.
+- When `-i`/`--interactive` follows a file, eval, or print operation, the REPL opens in the same Realm only if that operation succeeds (and inherits the file's syntax mode, so `-i app.ts` keeps TypeScript mode active).
+- With `--check`, JavaScript (`SyntaxJS`) parses only the entry source without executing or loading imports; TypeScript (`SyntaxTS`) parses and runs the built-in static type checker (resolving imported module types when a host `ModuleLoader` is configured) without executing user code.
 
 ### REPL
 
-The REPL uses `> ` for a new submission and `... ` while a block, template, or
-block comment is incomplete. Submissions share one Realm, successful values are
-printed, and syntax or runtime errors do not end the session. `.help` lists the
-REPL commands and `.exit` exits. Input is not limited to 64 KiB; history,
-completion, raw-terminal line editing, and colors are intentionally outside the
-current MVP.
+The REPL uses `> ` for a new submission and `... ` while a block, template, or block comment is incomplete. Submissions share one Realm, successful values are printed, and syntax, type, or runtime errors do not end the session. In TypeScript mode (`coldmoon --ts` or `coldmoon -i app.ts`), the REPL preserves both runtime values and static types across submissions.
 
-Only a typed incomplete-syntax diagnostic requests another line. Reaching EOF
-with no buffered source exits successfully; EOF in the middle of an incomplete
-submission reports the diagnostic and exits with status 1.
+`.help` lists the REPL commands and `.exit` exits. Input is not limited to 64 KiB; history, completion, raw-terminal line editing, and colors are intentionally outside the current MVP.
+
+Only a typed incomplete-syntax diagnostic requests another line. Reaching EOF with no buffered source exits successfully; EOF in the middle of an incomplete submission reports the diagnostic and exits with status 1.
 
 ### Diagnostics and exit status
 
-Diagnostics are written to stderr without ANSI escape sequences. Source errors
-include a source name, 1-based Unicode code-point line and column, the source
-line, and a caret when that location is available. JavaScript `Error` values
-are reported by name and message; throwing another value is reported as
-`Uncaught <value>`. User source failures do not expose Go stacks.
+Diagnostics are written to stderr without ANSI escape sequences. Source errors include a source name, 1-based Unicode code-point line and column, the source line, and a caret when that location is available. Static type errors (`type` category) are reported before any user code executes for TypeScript sources. JavaScript `Error` values are reported by name and message; throwing another value is reported as `Uncaught <value>`. User source failures do not expose Go stacks.
 
 | Status | Meaning |
 | --- | --- |
 | `0` | success, help, or version |
-| `1` | source, I/O, linking, or runtime failure |
+| `1` | source, type, I/O, linking, or runtime failure |
 | `2` | invalid arguments or an invalid option combination |
 
-### Host globals
+### Host globals & terminal runtime
 
-The terminal host exposes a mutable JavaScript Array at `process.argv` using
-the shapes above. No other Node.js `process` API is provided.
+`runtime.RegisterTerminalRuntime` installs the default terminal host bindings:
 
-## Terminal console
+- **`console`**: stateful WHATWG-style console with logging, assertions, counters, groups, timers, traces, directory output, and tables. Use `runtime.RegisterTerminalRuntimeWithOptions` to inject custom stdout, stderr, and `process.argv`, or `runtime.CreateConsoleWithWriter` to capture/redirect output with isolated counter, group, and timer state.
+- **`setTimeout` / `clearTimeout`**: timer bindings backed by the Agent's scheduler.
+- **`process.argv`**: a mutable JavaScript Array populated as shown above. No other Node.js `process` API is provided.
+- **`print`, `assert`, `assertEqual`**: convenience non-standard globals for terminal scripts and tests.
+- **`FilesystemModuleLoader`**: resolves explicit ESM extensions (`.ts`, `.mts`, `.js`, `.mjs`) and, when a TypeScript module imports a `.js` or `.mjs` specifier whose exact file does not exist on disk, falls back to the sibling `.ts` or `.mts` file so both specifiers share one canonical `ModuleGraph` identity.
 
-`runtime.RegisterTerminalRuntime` installs a stateful WHATWG-style `console`
-with logging, assertions, counters, groups, timers, traces, directory output,
-and tables. `runtime.RegisterTerminalRuntimeWithOptions` lets embedders inject
-stdout, stderr, and `process.argv`; the original registration function keeps
-using the OS defaults. Embedders can call `runtime.CreateConsoleWithWriter`
-when console output needs to be captured or redirected; each created console
-keeps its own counter, group, and timer state.
+## Embedding in Go
 
-## Architecture and Language Profile
+```go
+package main
 
-- See [docs/language-modernization.md](docs/language-modernization.md) for Coldmoon's modernized strict JS subset (reduced keyword set, disabled loose equality `==`/`!=`, and removed legacy JS semantics).
-- See [docs/typescript.md](docs/typescript.md) for Coldmoon's zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
-- See [docs/architecture.md](docs/architecture.md) for runtime ownership, scheduler invariants, and the deep-module roadmap.
+import (
+	"fmt"
+
+	"github.com/Seeingu/coldmoon/coldmoon"
+	"github.com/Seeingu/coldmoon/runtime"
+)
+
+func main() {
+	coldmoon.InitializeConstants()
+	agent := coldmoon.NewAgent()
+	coldmoon.InitializeHostDefinedRealm(agent, nil)
+	realm := agent.CurrentRealm()
+	runtime.RegisterTerminalRuntime(realm)
+
+	src := coldmoon.Source{
+		Text:   `const add = (a: number, b: number): number => a + b; add(20, 22)`,
+		Name:   "example.ts",
+		Kind:   coldmoon.SourceScript,
+		Syntax: coldmoon.SyntaxModeForPath("example.ts"), // or coldmoon.SyntaxTS
+	}
+
+	if err := coldmoon.CheckSource(src, realm); err != nil {
+		fmt.Println("check failed:", err)
+		return
+	}
+	value, err := coldmoon.EvaluateSource(src, realm)
+	if err != nil {
+		fmt.Println("eval failed:", err)
+		return
+	}
+	fmt.Println(runtime.FormatValue(value))
+}
+```
+
+For Go embedders, `Source.Name` is diagnostic-only: it never participates in module caching or syntax selection. `EvaluateSource` treats module input as temporary; callers that need Realm-local module caching or cycle convergence back to the entry module should use `EvaluateSourceWithModuleIdentity` and pass the same canonical identity returned by their module loader.
+
+## Development & Verification
+
+Run the checks locally with:
+
+```bash
+go vet ./...
+make build
+make test
+make race
+make cli-smoke
+```
+
+GitHub Actions (`.github/workflows/build.yml`) runs `make build` and `make cli-smoke`. Full verification (`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`) is enforced on pushes to `main` by `.githooks/pre-push`, which can be enabled locally with:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+## Documentation
+
+- [docs/language-modernization.md](docs/language-modernization.md) — Modernized strict JavaScript subset (26-keyword core, strict equality only, and removed legacy semantics).
+- [docs/typescript.md](docs/typescript.md) — Zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
+- [docs/architecture.md](docs/architecture.md) — Runtime ownership, safe source execution boundary, scheduler invariants, and deep-module architecture.
 
 ## Inspiration
 

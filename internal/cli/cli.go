@@ -1,4 +1,5 @@
-// Package cli implements Coldmoon's user-facing command contract.
+// Package cli implements Coldmoon's CLI and REPL boundary for its modernized
+// strict JavaScript and zero-config TypeScript runtime.
 package cli
 
 import (
@@ -14,7 +15,9 @@ import (
 	"github.com/Seeingu/coldmoon/runtime"
 )
 
-const helpText = `Usage:
+const helpText = `coldmoon - modernized strict JavaScript & zero-config TypeScript runtime
+
+Usage:
   coldmoon [options] [file|-] [arguments...]
   coldmoon -e <code> [arguments...]
   coldmoon -p <code> [arguments...]

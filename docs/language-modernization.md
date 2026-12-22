@@ -1,10 +1,10 @@
 # Coldmoon Modernized Language Profile
 
-Coldmoon keeps standard modern JavaScript syntax (without introducing non-JS syntax forms or renaming existing keywords), while dropping legacy JavaScript constructs, redundant operator keywords, and shrinking the reserved keyword set to a minimal Go-inspired core.
+Coldmoon keeps standard modern JavaScript syntax (without introducing non-JS syntax forms or renaming existing keywords), while dropping legacy JavaScript constructs, redundant operator keywords, and shrinking the reserved keyword set to a minimal Go-inspired core. This modernized strict 26-keyword core also serves as the execution and lexical baseline for Coldmoon's zero-config native TypeScript profile (see [docs/typescript.md](typescript.md)).
 
 ## Core Design Rules
 
-1. **Standard JS subset, no new syntax**: Every valid Coldmoon program is a valid modern JavaScript program (`let`/`const`, classes, modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements).
+1. **Standard JS subset, no new syntax**: Every valid Coldmoon program uses standard modern JavaScript syntax (`let`/`const`, classes, modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements), with the single intentional runtime fix `typeof null === "null"`.
 2. **Minimal reserved keyword set (45 → 26)**: Reserved keywords are reduced from 45 to 26 by removing legacy and redundant operator keywords, resolving `undefined` as a predeclared immutable global constant, and treating contextual keywords strictly by syntactic position/scope.
 3. **Unchanged variable and nullish primitives**:
    - Variable declarations use `let` and `const` (`var` is removed).
@@ -57,7 +57,7 @@ Recognized only in their syntactic positions/scopes and usable as ordinary ident
 
 ## Next-Stage Roadmap
 
-With `eval`, `with`, `var` hoisting, sloppy mode, mapped `arguments`, and the `delete`/`in` operator special paths removed, Coldmoon's runtime now has a clean lexical scope foundation for:
+With `eval`, `with`, `var` hoisting, sloppy mode, mapped `arguments`, and the `delete`/`in` operator special paths removed, Coldmoon's runtime now has a clean lexical scope foundation (and TypeScript's side-table AST design in `coldmoon/ts_ast.go` keeps these milestones decoupled from type syntax):
 
 1. **AST Flattening**: Consolidate remaining ECMAScript grammar wrapper nodes in `coldmoon/ast.go`.
 2. **Static Lexical Slot Resolution & Bytecode VM**: Compile lexical bindings to fixed frame/upvalue slots and migrate execution from the tree-walking interpreter to a bytecode VM (enabling proper tail calls and lighter async/generator state machines).

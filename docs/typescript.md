@@ -8,7 +8,7 @@ Coldmoon intentionally **does not support `tsconfig.json` or configuration files
 
 - **Strict checking always enabled**: `strictNullChecks`, `noImplicitAny` for unannotated parameters without contextual types, `strictFunctionTypes`, excess property checking on fresh object literals, `useUnknownInCatchVariables`, and definite return analysis.
 - **Explicit module type syntax (`verbatimModuleSyntax`)**: type-only imports and exports must use `import type`, `export type`, or inline `type` modifiers (`import { type Foo, bar } from "./mod.ts"`). Type-only imports are resolved by the type checker and completely omitted from the runtime module graph.
-- **Modernized JS baseline**: inherits Coldmoon's 26-keyword strict core (no `var`, `with`, `debugger`, `do`, `delete`, binary `in`, `==`/`!=`, `eval`, or `arguments`) and Coldmoon's `typeof null === "null"` runtime and narrowing semantics.
+- **Modernized JS baseline**: inherits Coldmoon's [26-keyword strict core](language-modernization.md) (no `var`, `with`, `debugger`, `do`, `delete`, binary `in`, `==`/`!=`, `eval`, or `arguments`) and Coldmoon's `typeof null === "null"` runtime and narrowing semantics.
 - **Zero new reserved keywords**: all TypeScript keywords—including `type`, `interface`, `enum`, `declare`, `abstract`, `implements`, `override`, `readonly`, `public`, `private`, `protected`, `keyof`, `infer`, `is`, `asserts`, `satisfies`, and type-position `in` / `void`—are recognized contextually without expanding `keywordsMap`.
 
 ## Supported Syntax
@@ -41,7 +41,7 @@ Coldmoon uses explicit ESM file extensions without `tsconfig` path mappings or l
 
 - **Side-table separation (`coldmoon/ts_ast.go`)**: TypeScript type nodes, source spans, annotations, and type-only declarations live in a `tsTypeInfo` side-table attached to `ScriptRecord` and `SourceTextModule`. Runtime AST structs in `coldmoon/ast.go` remain pure JavaScript (plus the self-contained `EnumExpression` node for `enum`), keeping `StaticSemantics`, `RuntimeSemantics`, and future AST flattening / bytecode VM work decoupled from type syntax.
 - **Lexer rescans (`coldmoon/tokenizer.go`)**: `RescanGreaterToken()` splits nested generic closers (`>>`, `>>>`, `>=`, `>>=`, `>>>=`), and `ReinterpretCurrentRegExpAsSlash()` disambiguates division following postfix `!` (`a! / b / c`).
-- **Built-in type checker (`coldmoon/ts_types.go`, `ts_builtins.go`, `ts_narrowing.go`, `ts_checker.go`)**: coinductive structural subtyping with recursive generic memoization, two-pass generic call inference with contextual callback typing, Coldmoon-aware control-flow narrowing, and two-phase cyclic module checking. Type errors surface through the existing `Diagnostic` seam with `Category: DiagnosticType` (`"type"`) before any user code executes.
+- **Built-in type checker (`coldmoon/ts_types.go`, `ts_builtins.go`, `ts_narrowing.go`, `ts_checker.go`)**: coinductive structural subtyping with recursive generic memoization, two-pass generic call inference with contextual callback typing, Coldmoon-aware control-flow narrowing, and two-phase cyclic module checking. Type errors surface through the existing `Diagnostic` seam (see [docs/architecture.md](architecture.md)) with `Category: DiagnosticType` (`"type"`) before any user code executes.
 
 ## CLI & REPL Usage
 
