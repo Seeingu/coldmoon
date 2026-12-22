@@ -23,8 +23,9 @@ successful preceding batch operation.
 ## Safe source execution
 
 The `coldmoon` package describes an entry point as `Source`: text, diagnostic
-display name, base directory, and script-or-module kind. `Source.Name` never
-participates in caching. `EvaluateSource` treats modules as temporary inputs
+display name, base directory, script-or-module kind, and syntax mode
+(`SyntaxJS` or `SyntaxTS`). `Source.Name` never
+participates in caching or syntax selection. `EvaluateSource` treats modules as temporary inputs
 that are parsed and evaluated independently each time. Embedders opt into a
 Realm-local canonical module record with `EvaluateSourceWithModuleIdentity`.
 Once published, later inputs with the same Realm and identity reuse that record
@@ -33,8 +34,11 @@ The identity must match the value returned by the host's module resolver when an
 import cycle can resolve back to the entry. `Source.BaseDir` only supplies
 relative-import context.
 
-`CheckSource` parses only the entry point and does not resolve or load its
-imports. `EvaluateSource` parses, links when needed, executes, and drains the
+`CheckSource` parses the entry point and, for `SyntaxTS` sources, runs
+Coldmoon's built-in static type checker (resolving imported module types when a
+host `ModuleLoader` is configured) without executing user code; `SyntaxJS`
+checks parse only the entry point. `EvaluateSource` parses, type-checks
+`SyntaxTS` sources before execution, links when needed, executes, and drains the
 Agent scheduler before returning. A synchronous source diagnostic takes
 precedence over a later asynchronous language failure, but all remaining work
 still drains; invariant panics remain fatal. The older `ParseScript`,

@@ -25,7 +25,26 @@ const (
 	SourceModule
 )
 
-// Source is a complete ECMAScript input together with its host context.
+// SyntaxMode selects the language syntax and static type checking profile.
+type SyntaxMode uint8
+
+const (
+	SyntaxJS SyntaxMode = iota
+	SyntaxTS
+)
+
+// SyntaxModeForPath derives the recommended SyntaxMode from a file path
+// extension. Coldmoon uses a single zero-config TypeScript profile for .ts,
+// .mts, and .d.ts files, and modernized JavaScript for all other paths.
+func SyntaxModeForPath(path string) SyntaxMode {
+	lower := strings.ToLower(path)
+	if strings.HasSuffix(lower, ".ts") || strings.HasSuffix(lower, ".mts") {
+		return SyntaxTS
+	}
+	return SyntaxJS
+}
+
+// Source is a complete source input together with its host context.
 type Source struct {
 	Text string
 	// Name is the display name used in diagnostics and parser context.
@@ -33,6 +52,7 @@ type Source struct {
 	// BaseDir supplies the host context for resolving relative module imports.
 	BaseDir string
 	Kind    SourceKind
+	Syntax  SyntaxMode
 }
 
 // DiagnosticCategory classifies failures at the safe execution seam.
@@ -40,6 +60,7 @@ type DiagnosticCategory string
 
 const (
 	DiagnosticSyntax  DiagnosticCategory = "syntax"
+	DiagnosticType    DiagnosticCategory = "type"
 	DiagnosticLink    DiagnosticCategory = "link"
 	DiagnosticRuntime DiagnosticCategory = "runtime"
 )
@@ -92,9 +113,10 @@ func (d *Diagnostic) Unwrap() error {
 	return d.Cause
 }
 
-// CheckSource parses source without loading module dependencies or executing
-// user code.
-func CheckSource(source Source, _ *Realm) (err error) {
+// CheckSource parses source and, for TypeScript sources, runs Coldmoon's
+// built-in static type checker without executing user code. For JavaScript
+// sources, it parses only the entry point without loading module dependencies.
+func CheckSource(source Source, realm *Realm) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			failure, ok := recovered.(*parseFailure)
@@ -104,7 +126,18 @@ func CheckSource(source Source, _ *Realm) (err error) {
 			err = syntaxDiagnostic(source, failure)
 		}
 	}()
-	parseSource(source, nil)
+	script, module := parseSource(source, realm)
+	if source.Syntax == SyntaxTS {
+		if script != nil {
+			if diag, _ := checkTypeScriptScript(source, script, realm); diag != nil {
+				return diag
+			}
+		} else if module != nil {
+			if diag := checkTypeScriptModule(source, module, realm); diag != nil {
+				return diag
+			}
+		}
+	}
 	return nil
 }
 
@@ -162,6 +195,17 @@ func evaluateSource(source Source, moduleIdentity string, realm *Realm) (value V
 	}
 	script, module := parseSource(source, realm)
 	if script != nil {
+		var checkedEnv *tsTypeEnv
+		if source.Syntax == SyntaxTS {
+			var typeDiag *Diagnostic
+			typeDiag, checkedEnv = checkTypeScriptScript(source, script, realm)
+			if typeDiag != nil {
+				if realm != nil {
+					realm.Agent.Scheduler.drainUntilIdle()
+				}
+				return nil, typeDiag
+			}
+		}
 		result := script.evaluateCompletion()
 		if result.IsAbrupt() {
 			thrown := result.Error()
@@ -172,12 +216,27 @@ func evaluateSource(source Source, moduleIdentity string, realm *Realm) (value V
 			err = thrownDiagnostic(DiagnosticRuntime, source, thrown, nil)
 		} else {
 			value = result.Data()
+			if source.Syntax == SyntaxTS && realm != nil && checkedEnv != nil {
+				if realm.tsSession == nil {
+					realm.tsSession = newTSTypeSession()
+				}
+				realm.tsSession.env = checkedEnv
+			}
 		}
 		if scheduledFailure := realm.Agent.Scheduler.drainUntilIdle(); err == nil && scheduledFailure != nil {
 			value = nil
 			err = thrownDiagnostic(DiagnosticRuntime, source, scheduledFailure, nil)
 		}
 		return value, err
+	}
+
+	if source.Syntax == SyntaxTS {
+		if typeDiag := checkTypeScriptModule(source, module, realm); typeDiag != nil {
+			if realm != nil {
+				realm.Agent.Scheduler.drainUntilIdle()
+			}
+			return nil, typeDiag
+		}
 	}
 
 	module = realm.Agent.ModuleGraph.cacheSource(realm, moduleIdentity, module)
@@ -234,12 +293,18 @@ func evaluateModuleRecord(source Source, realm *Realm, module *SourceTextModule)
 }
 
 func parseSource(source Source, realm *Realm) (*ScriptRecord, *SourceTextModule) {
-	hostDefined := HostDefined{FileName: source.Name, BaseDir: source.BaseDir}
+	hostDefined := HostDefined{
+		FileName: source.Name,
+		BaseDir:  source.BaseDir,
+		Syntax:   source.Syntax,
+	}
 	switch source.Kind {
 	case SourceScript:
 		return parseScript(source.Text, realm, &hostDefined, ParserContext{
-			FileName: source.Name,
-			BaseDir:  source.BaseDir,
+			FileName:    source.Name,
+			BaseDir:     source.BaseDir,
+			Syntax:      source.Syntax,
+			RetainTypes: source.Syntax == SyntaxTS,
 		}), nil
 	case SourceModule:
 		return nil, ParseModule(source.Text, realm, hostDefined)

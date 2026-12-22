@@ -21,7 +21,7 @@ Coldmoon keeps standard modern JavaScript syntax (without introducing non-JS syn
 - `void` — removed legacy unary operator
 - `debugger` — removed no-op statement
 - `do` — removed `do ... while` loop (use `while` or `for`)
-- `enum` — removed unused reserved word
+- `enum` — removed from the JS reserved keyword table (in `SyntaxTS` mode, `enum` and `const enum` are supported contextually without adding a reserved keyword; see [docs/typescript.md](typescript.md))
 - `delete` — removed unary operator; use `Reflect.deleteProperty(obj, key)` (or `Map.prototype.delete` / `Set.prototype.delete`)
 - `in` — removed `for...in` and binary `in` operator; use `Reflect.has(obj, key)` or `Object.hasOwn(obj, key)`
 

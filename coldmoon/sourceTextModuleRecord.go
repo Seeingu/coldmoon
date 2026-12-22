@@ -65,6 +65,8 @@ type SourceTextModule struct {
 	ECMAScriptCode *Module
 	// Static contains parse-time module requests and declarations.
 	Static ModuleStaticSemantics
+	// TypeInfo retains TypeScript side-table metadata for SyntaxTS modules.
+	TypeInfo *tsTypeInfo
 	// [[Context]]
 	Context *ExecutionContext
 	// [[ImportMeta]]
@@ -730,10 +732,13 @@ func (s *SourceTextModule) getExportedNames(exportStarSet map[ModuleRecord]bool)
 
 // 16.2.1.6.1
 func ParseModule(sourceText string, realm *Realm, hostDefined HostDefined) *SourceTextModule {
-	body := NewParser(sourceText, ParserContext{
-		FileName: hostDefined.FileName,
-		BaseDir:  hostDefined.BaseDir,
-	}).ParseModule()
+	parser := NewParser(sourceText, ParserContext{
+		FileName:    hostDefined.FileName,
+		BaseDir:     hostDefined.BaseDir,
+		Syntax:      hostDefined.Syntax,
+		RetainTypes: hostDefined.Syntax == SyntaxTS,
+	})
+	body := parser.ParseModule()
 
 	static := (StaticSemantics{}).AnalyzeModule(body)
 	requestedModules := static.RequestedModules
@@ -788,6 +793,7 @@ func ParseModule(sourceText string, realm *Realm, hostDefined HostDefined) *Sour
 		StarExportEntries:     starExportEntries,
 		ECMAScriptCode:        body,
 		Static:                static,
+		TypeInfo:              parser.typeInfo,
 		LoadedModules:         make(map[string]ModuleRecord),
 		HasTLA:                moduleHasTopLevelAwait(body),
 	}

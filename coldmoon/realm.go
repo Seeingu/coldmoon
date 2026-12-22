@@ -28,6 +28,7 @@ type Realm struct {
 	Agent          *Agent
 	Rng            rand.Rand
 	state          realmState
+	tsSession      *tsTypeSession
 }
 
 // IsReady reports whether intrinsic construction and validation completed.

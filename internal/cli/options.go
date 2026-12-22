@@ -15,6 +15,7 @@ type commandOptions struct {
 	stdin       bool
 	arguments   []string
 	inputType   string
+	typescript  bool
 	check       bool
 	interactive bool
 	showHelp    bool
@@ -71,6 +72,8 @@ func parseOptions(args []string) (commandOptions, error) {
 			return finishOptions(options)
 		case "--check":
 			options.check = true
+		case "--ts":
+			options.typescript = true
 		case "-i", "--interactive":
 			options.interactive = true
 		case "-e", "--eval":

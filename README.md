@@ -53,8 +53,9 @@ Options:
   -e, --eval <source>          Evaluate source text
   -p, --print <source>         Evaluate source text and print its result
   -i, --interactive            Enter the REPL after successful evaluation
-      --check                  Check syntax without executing source
+      --check                  Parse (and type-check TypeScript) without executing
       --input-type <type>      Treat batch input as script or module
+      --ts                     Enable TypeScript mode for inline, stdin, or REPL input
   -h, --help                   Print usage
   -v, --version                Print the Coldmoon version
       --                       End option parsing
@@ -138,6 +139,7 @@ keeps its own counter, group, and timer state.
 ## Architecture and Language Profile
 
 - See [docs/language-modernization.md](docs/language-modernization.md) for Coldmoon's modernized strict JS subset (reduced keyword set, disabled loose equality `==`/`!=`, and removed legacy JS semantics).
+- See [docs/typescript.md](docs/typescript.md) for Coldmoon's zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
 - See [docs/architecture.md](docs/architecture.md) for runtime ownership, scheduler invariants, and the deep-module roadmap.
 
 ## Inspiration

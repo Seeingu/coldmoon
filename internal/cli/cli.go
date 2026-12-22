@@ -23,8 +23,9 @@ Options:
   -e, --eval <code>             Evaluate code
   -p, --print <code>            Evaluate code and print its result
   -i, --interactive             Enter the REPL after initial input
-      --check                   Parse input without executing it
+      --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
+      --ts                      Enable TypeScript mode for inline, stdin, or REPL input
   -h, --help                    Show this help
   -v, --version                 Show version information
       --                        End option parsing
@@ -73,7 +74,7 @@ func Run(invocation Invocation) int {
 			return renderUsageError(invocation.Stderr, "--check requires a file, eval source, or non-TTY stdin")
 		}
 		realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
-		return runREPL(invocation, realm, tracker)
+		return runREPL(invocation, realm, tracker, prepared.replSyntax)
 	}
 
 	realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
@@ -104,7 +105,7 @@ func Run(invocation Invocation) int {
 		fmt.Fprintln(invocation.Stdout, runtime.FormatValue(value))
 	}
 	if options.interactive {
-		return runREPL(invocation, realm, tracker)
+		return runREPL(invocation, realm, tracker, prepared.replSyntax)
 	}
 	return 0
 }
@@ -114,10 +115,15 @@ type preparedInput struct {
 	moduleIdentity string
 	processArgv    []string
 	hasSource      bool
+	replSyntax     coldmoon.SyntaxMode
 }
 
 func prepareInput(invocation Invocation, options commandOptions) (preparedInput, error) {
 	executable := absolutePath(invocation.Cwd, invocation.Argv[0])
+	forcedSyntax := coldmoon.SyntaxJS
+	if options.typescript {
+		forcedSyntax = coldmoon.SyntaxTS
+	}
 	if options.hasEval || options.hasPrint {
 		text := options.evalCode
 		if options.hasPrint {
@@ -129,9 +135,11 @@ func prepareInput(invocation Invocation, options commandOptions) (preparedInput,
 				Name:    "<eval>",
 				BaseDir: invocation.Cwd,
 				Kind:    selectedSourceKind(options.inputType, coldmoon.SourceScript),
+				Syntax:  forcedSyntax,
 			},
 			processArgv: append([]string{executable}, options.arguments...),
 			hasSource:   true,
+			replSyntax:  forcedSyntax,
 		}, nil
 	}
 	if options.hasFile {
@@ -140,16 +148,22 @@ func prepareInput(invocation Invocation, options commandOptions) (preparedInput,
 		if err != nil {
 			return preparedInput{}, fmt.Errorf("%s: IOError: %w", path, err)
 		}
+		fileSyntax := coldmoon.SyntaxModeForPath(path)
+		if options.typescript {
+			fileSyntax = coldmoon.SyntaxTS
+		}
 		return preparedInput{
 			source: coldmoon.Source{
 				Text:    string(text),
 				Name:    path,
 				BaseDir: filepath.Dir(path),
 				Kind:    selectedSourceKind(options.inputType, coldmoon.SourceModule),
+				Syntax:  fileSyntax,
 			},
 			moduleIdentity: path,
 			processArgv:    append([]string{executable, path}, options.arguments...),
 			hasSource:      true,
+			replSyntax:     fileSyntax,
 		}, nil
 	}
 	if options.stdin || (!invocation.StdinIsTTY && !options.interactive) {
@@ -168,12 +182,14 @@ func prepareInput(invocation Invocation, options commandOptions) (preparedInput,
 				Name:    "<stdin>",
 				BaseDir: invocation.Cwd,
 				Kind:    selectedSourceKind(options.inputType, coldmoon.SourceScript),
+				Syntax:  forcedSyntax,
 			},
 			processArgv: argv,
 			hasSource:   true,
+			replSyntax:  forcedSyntax,
 		}, nil
 	}
-	return preparedInput{processArgv: []string{executable}}, nil
+	return preparedInput{processArgv: []string{executable}, replSyntax: forcedSyntax}, nil
 }
 
 func selectedSourceKind(inputType string, fallback coldmoon.SourceKind) coldmoon.SourceKind {

@@ -66,7 +66,11 @@ func (g *ModuleGraph) Load(referrer ImportedModuleReferrer, specifier string, ho
 	if err != nil {
 		return g.loadFailure(err)
 	}
-	module := ParseModule(sourceText, realm, resolution.HostDefined)
+	parseHostDefined := resolution.HostDefined
+	if parseHostDefined.Syntax == SyntaxJS && SyntaxModeForPath(resolution.Identity) == SyntaxTS {
+		parseHostDefined.Syntax = SyntaxTS
+	}
+	module := ParseModule(sourceText, realm, parseHostDefined)
 	module.Identity = resolution.Identity
 	g.modules[key] = module
 	co.value = module

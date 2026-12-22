@@ -18,7 +18,7 @@ const replHelp = `.help  Show REPL commands
 // runREPL evaluates complete script submissions in one Realm. The parser's
 // typed incomplete diagnostic, rather than delimiter counting, decides when a
 // continuation line is required.
-func runREPL(invocation Invocation, realm *coldmoon.Realm, tracker *rejectionTracker) int {
+func runREPL(invocation Invocation, realm *coldmoon.Realm, tracker *rejectionTracker, syntax coldmoon.SyntaxMode) int {
 	reader := bufio.NewReader(invocation.Stdin)
 	var sourceText strings.Builder
 	submission := 1
@@ -65,6 +65,7 @@ func runREPL(invocation Invocation, realm *coldmoon.Realm, tracker *rejectionTra
 			Name:    fmt.Sprintf("<repl:%d>", submission),
 			BaseDir: invocation.Cwd,
 			Kind:    coldmoon.SourceScript,
+			Syntax:  syntax,
 		}
 		parseErr := coldmoon.CheckSource(source, realm)
 		if diagnosticIsIncomplete(parseErr) {

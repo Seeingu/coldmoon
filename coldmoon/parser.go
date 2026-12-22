@@ -23,6 +23,10 @@ type Parser struct {
 	callExpressionForbidden bool
 	ctx                     ParserContext
 	speculation             []bool
+	allowTypes              bool
+	typeInfo                *tsTypeInfo
+	scopeStack              []*tsScopeDecls
+	failedTypeArgOffsets    map[int]struct{}
 }
 
 func (p *Parser) parseFailure(message string) *parseFailure {
@@ -80,6 +84,11 @@ func (p *Parser) isStaticClassModifier() bool {
 	switch p.tokenizer.NextToken.Type {
 	case TEquals, TLeftParen, TSemicolon, TRightBrace:
 		return false
+	case TColon, TQuestion, TNot, TLessThan:
+		if p.allowTypes {
+			return false
+		}
+		return true
 	default:
 		return true
 	}
@@ -137,18 +146,28 @@ func isYieldTerminator(tokenType TokenType) bool {
 }
 
 func NewParser(sourceText string, ctx ParserContext) *Parser {
+	allowTypes := ctx.Syntax == SyntaxTS
+	var typeInfo *tsTypeInfo
+	if ctx.RetainTypes || allowTypes {
+		typeInfo = newTSTypeInfo()
+	}
 	return &Parser{
 		SourceText:   sourceText,
 		tokenizer:    newTokenizer(sourceText, ctx.FileName),
 		activeLabels: make(map[string]bool),
 		ctx:          ctx,
+		allowTypes:   allowTypes,
+		typeInfo:     typeInfo,
 	}
 }
 
 func (p *Parser) Parse() *Script {
+	decls := p.pushTSScope()
+	defer p.popTSScope()
 	script := &Script{
 		StatementList: p.ParseNode(),
 	}
+	p.bindTSScope(script, decls)
 	p.tokenizer.MustMatch(TEOF)
 	p.validateScriptEarlyErrors(script)
 	return script
@@ -228,10 +247,14 @@ func (p *Parser) validateModuleEarlyErrors(module *Module) {
 }
 
 func (p *Parser) module() *Module {
+	decls := p.pushTSScope()
+	defer p.popTSScope()
 	moduleItemList := p.moduleItemList()
-	return &Module{
+	mod := &Module{
 		ModuleItemList: moduleItemList,
 	}
+	p.bindTSScope(mod, decls)
+	return mod
 }
 
 func (p *Parser) moduleItemList() ModuleItemList {
@@ -257,17 +280,99 @@ func (p *Parser) moduleItem() ModuleItem {
 		return nil
 	default:
 		item := p.statementListItem()
+		if item == nil {
+			return nil
+		}
 		return &ModuleItemStatementListItem{
 			StatementListItem: item,
 		}
 	}
 }
 
-func (p *Parser) exportDeclaration() *ModuleItemExportDeclaration {
+func (p *Parser) emptyModuleItem() ModuleItem {
+	return &ModuleItemStatementListItem{
+		StatementListItem: &StatementListItemStatement{
+			Statement: &StatementEmpty{},
+		},
+	}
+}
+
+func (p *Parser) exportDeclaration() ModuleItem {
+	exportStart := p.tokenizer.CurrentStartIndex()
 	m := &ModuleItemExportDeclaration{}
 	p.tokenizer.MustMatch(TExport)
+
+	if p.allowTypes {
+		// Reject legacy CommonJS `export = expr` and `export as namespace X`.
+		if p.tokenizer.CurrentToken.Type == TEquals {
+			panic(p.earlyError("CommonJS 'export =' is not supported; use ES module export syntax instead"))
+		}
+		if p.isContextualKeyword("as") && p.tokenizer.NextToken.Type == TIdentifier && p.tokenizer.NextToken.Value == "namespace" {
+			panic(p.earlyError("'export as namespace' is not supported; use ES module exports instead"))
+		}
+
+		// `export type { ... } [from "..."]`, `export type * [as ns] from "..."`, or `export type Foo = ...`
+		if p.isContextualKeyword("type") && !p.hasLineTerminatorBetween(p.tokenizer.CurrentToken, p.tokenizer.NextToken) {
+			next := p.tokenizer.NextToken
+			if next.Type == TLeftBrace {
+				p.tokenizer.Next() // consume "type"
+				return p.parseTSExportTypeNamed(exportStart)
+			}
+			if next.Type == TStar {
+				p.tokenizer.Next() // consume "type"
+				return p.parseTSExportTypeStar(exportStart)
+			}
+			if next.Type == TIdentifier {
+				p.parseTSTypeAliasDeclaration(true)
+				return p.emptyModuleItem()
+			}
+		}
+
+		if p.isTSInterfaceStart() {
+			p.parseTSInterfaceDeclaration(true)
+			return p.emptyModuleItem()
+		}
+		if p.isTSDeclareStart() {
+			p.parseTSDeclareDeclaration(true)
+			return p.emptyModuleItem()
+		}
+		if p.isTSNamespaceStart() {
+			panic(p.earlyError("runtime 'namespace' declarations are not supported; use ES modules instead"))
+		}
+		if p.isTSEnumStart() {
+			m.Declaration = p.parseTSEnumDeclaration(true, false)
+			p.recordSpan(m, exportStart)
+			return m
+		}
+		if p.isTSAbstractClassStart() {
+			m.Declaration = p.classDeclarationWithAbstract(true, false)
+			p.recordSpan(m, exportStart)
+			return m
+		}
+	}
+
 	if p.tokenizer.Match(TDefault) {
+		if p.allowTypes && p.isTSInterfaceStart() {
+			p.parseTSInterfaceDeclaration(true)
+			if scope := p.currentTSScope(); scope != nil && len(scope.Interfaces) > 0 {
+				iface := scope.Interfaces[len(scope.Interfaces)-1]
+				scope.TypeExports = append(scope.TypeExports, &tsTypeExportDecl{
+					Specifiers: []*tsTypeExportSpecifier{{LocalName: iface.Name, ExportName: "default", Span: iface.Span}},
+					Span:       iface.Span,
+				})
+			}
+			return p.emptyModuleItem()
+		}
+		if p.allowTypes && p.isTSAbstractClassStart() {
+			m.DefaultClassDeclaration = p.classDeclarationWithAbstract(true, true)
+			p.recordSpan(m, exportStart)
+			return m
+		}
 		if d, ok := parserRecoverOk(p, p.hoistableDeclaration); ok {
+			if d == nil {
+				// Exported default function overload signature (erased at runtime).
+				return p.emptyModuleItem()
+			}
 			m.DefaultHoistableDeclaration = d
 		} else if c, ok := parserRecoverOk(p, p.classDeclaration); ok {
 			m.DefaultClassDeclaration = c
@@ -278,16 +383,174 @@ func (p *Parser) exportDeclaration() *ModuleItemExportDeclaration {
 		} else {
 			panic(p.parseFailure("exportDeclaration: expected hoistable declaration, class declaration or expression"))
 		}
-	} else if e, ok := parserRecoverOk(p, p.exportFrom); ok {
-		m.ExportFrom = e
-	} else if n, ok := p.namedExports(); ok {
-		m.NamedExports = n
-	} else if d, ok := parserRecoverOk(p, p.declaration); ok {
-		m.Declaration = d
-	} else {
-		panic(p.parseFailure("exportDeclaration: expected export clause or declaration"))
+		p.recordSpan(m, exportStart)
+		return m
 	}
-	return m
+
+	// Handle `export { ... } [from "..."]` and `export * [as ns] from "..."` with
+	// support for TypeScript inline `type` export specifiers.
+	if p.tokenizer.CurrentToken.Type == TStar {
+		m.ExportFrom = p.exportFrom()
+		p.recordSpan(m, exportStart)
+		return m
+	}
+	if p.tokenizer.CurrentToken.Type == TLeftBrace {
+		valueExports, typeSpecs := p.parseExportSpecifierListTS()
+		if p.matchContextualKeyword("from") {
+			modSpec := p.stringLiteral()
+			p.automaticSemicolonInsertion()
+			if len(typeSpecs) > 0 {
+				if scope := p.currentTSScope(); scope != nil {
+					scope.TypeExports = append(scope.TypeExports, &tsTypeExportDecl{
+						ModuleSpecifier: modSpec.Value,
+						Specifiers:      typeSpecs,
+						Span:            tsSpan{Start: exportStart, End: p.tokenizer.PreviousToken.EndIndex},
+					})
+				}
+			}
+			m.ExportFrom = &ExportFrom{
+				ExportFromClause: &ExportFromClause{
+					NamedExports: &NamedExports{ExportsList: valueExports},
+				},
+				ModuleSpecifier: modSpec,
+			}
+			p.recordSpan(m, exportStart)
+			return m
+		}
+		p.automaticSemicolonInsertion()
+		if len(typeSpecs) > 0 {
+			if scope := p.currentTSScope(); scope != nil {
+				scope.TypeExports = append(scope.TypeExports, &tsTypeExportDecl{
+					Specifiers: typeSpecs,
+					Span:       tsSpan{Start: exportStart, End: p.tokenizer.PreviousToken.EndIndex},
+				})
+			}
+		}
+		if len(valueExports.Items) == 0 && len(typeSpecs) > 0 {
+			return p.emptyModuleItem()
+		}
+		m.NamedExports = &NamedExports{ExportsList: valueExports}
+		p.recordSpan(m, exportStart)
+		return m
+	}
+
+	if d, ok := parserRecoverOk(p, p.declarationOrOverload); ok {
+		if d == nil {
+			// Exported function overload signature: mark Exported on last recorded overload.
+			if scope := p.currentTSScope(); scope != nil {
+				for _, overloads := range scope.FunctionOverloads {
+					if len(overloads) > 0 {
+						overloads[len(overloads)-1].Exported = true
+					}
+				}
+			}
+			return p.emptyModuleItem()
+		}
+		m.Declaration = d
+		p.recordSpan(m, exportStart)
+		return m
+	}
+	panic(p.parseFailure("exportDeclaration: expected export clause or declaration"))
+}
+
+func (p *Parser) parseTSExportTypeNamed(exportStart int) ModuleItem {
+	valueList, extraTypes := p.parseExportSpecifierListTS()
+	var specs []*tsTypeExportSpecifier
+	for _, item := range valueList.Items {
+		local := item.Name.StringValue()
+		exported := local
+		if item.Alias != nil {
+			exported = item.Alias.StringValue()
+		}
+		span, _ := p.typeInfo.spanOf(item)
+		specs = append(specs, &tsTypeExportSpecifier{
+			LocalName:  local,
+			ExportName: exported,
+			Span:       span,
+		})
+	}
+	specs = append(specs, extraTypes...)
+
+	modSpec := ""
+	if p.matchContextualKeyword("from") {
+		modSpec = p.stringLiteral().Value
+	}
+	p.automaticSemicolonInsertion()
+	if scope := p.currentTSScope(); scope != nil {
+		scope.TypeExports = append(scope.TypeExports, &tsTypeExportDecl{
+			ModuleSpecifier: modSpec,
+			Specifiers:      specs,
+			Span:            tsSpan{Start: exportStart, End: p.tokenizer.PreviousToken.EndIndex},
+		})
+	}
+	return p.emptyModuleItem()
+}
+
+func (p *Parser) parseTSExportTypeStar(exportStart int) ModuleItem {
+	p.tokenizer.MustMatch(TStar)
+	starAs := ""
+	if p.matchContextualKeyword("as") {
+		name, ok := p.moduleExportName()
+		if !ok {
+			panic(p.parseFailure("export type * as requires an export name"))
+		}
+		starAs = name.StringValue()
+	}
+	p.mustMatchContextualKeyword("from")
+	modSpec := p.stringLiteral().Value
+	p.automaticSemicolonInsertion()
+	if scope := p.currentTSScope(); scope != nil {
+		scope.TypeExports = append(scope.TypeExports, &tsTypeExportDecl{
+			ModuleSpecifier: modSpec,
+			Star:            true,
+			StarAs:          starAs,
+			Span:            tsSpan{Start: exportStart, End: p.tokenizer.PreviousToken.EndIndex},
+		})
+	}
+	return p.emptyModuleItem()
+}
+
+func (p *Parser) parseExportSpecifierListTS() (*ExportsList, []*tsTypeExportSpecifier) {
+	p.tokenizer.MustMatch(TLeftBrace)
+	var valueItems []*ExportSpecifier
+	var typeItems []*tsTypeExportSpecifier
+	for {
+		if p.tokenizer.CurrentToken.Type == TRightBrace {
+			break
+		}
+		specStart := p.tokenizer.CurrentStartIndex()
+		isType := p.isInlineTypeSpecifierModifier()
+		if isType {
+			p.tokenizer.Next() // consume inline "type"
+		}
+		item, ok := p.exportSpecifier()
+		if !ok {
+			break
+		}
+		p.recordSpan(item, specStart)
+		if isType {
+			local := item.Name.StringValue()
+			exported := local
+			if item.Alias != nil {
+				exported = item.Alias.StringValue()
+			}
+			typeItems = append(typeItems, &tsTypeExportSpecifier{
+				LocalName:  local,
+				ExportName: exported,
+				Span:       tsSpan{Start: specStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		} else {
+			valueItems = append(valueItems, item)
+		}
+		if p.tokenizer.Match(TComma) {
+			continue
+		}
+		if p.tokenizer.CurrentToken.Type == TRightBrace {
+			break
+		}
+	}
+	p.tokenizer.MustMatch(TRightBrace)
+	return &ExportsList{Items: valueItems}, typeItems
 }
 
 func (p *Parser) exportFrom() *ExportFrom {
@@ -386,32 +649,125 @@ func (p *Parser) exportSpecifier() (s *ExportSpecifier, ok bool) {
 	}, true
 }
 
-func (p *Parser) importDeclaration() *ModuleItemImportDeclaration {
+func (p *Parser) importDeclaration() ModuleItem {
+	importStart := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TImport)
+
+	// Reject legacy CommonJS `import x = require(...)`.
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TIdentifier && p.tokenizer.NextToken.Type == TEquals {
+		panic(p.earlyError("CommonJS 'import = require()' is not supported; use ES module import syntax instead"))
+	}
+
 	// import "m"; — a side-effect-only import has no clause and no from.
 	if p.tokenizer.CurrentToken.Type == TString {
 		moduleSpecifier := p.stringLiteral()
 		p.automaticSemicolonInsertion()
+		decl := &ImportDeclaration{
+			ModuleSpecifier: moduleSpecifier,
+		}
+		p.recordSpan(decl, importStart)
 		return &ModuleItemImportDeclaration{
-			ImportDeclaration: &ImportDeclaration{
-				ModuleSpecifier: moduleSpecifier,
-			},
+			ImportDeclaration: decl,
 		}
 	}
-	importClause := p.importClause()
+
+	// Type-only import: `import type Default from "m"`, `import type * as ns from "m"`,
+	// `import type { A, B as C } from "m"`.
+	if p.isImportTypeModifier() {
+		p.tokenizer.Next() // consume "type"
+		var specs []*tsTypeImportSpecifier
+		switch {
+		case p.tokenizer.Match(TStar):
+			p.mustMatchContextualKeyword("as")
+			nsStart := p.tokenizer.CurrentStartIndex()
+			ns := string(p.bindingIdentifier())
+			specs = append(specs, &tsTypeImportSpecifier{
+				LocalName:   ns,
+				IsNamespace: true,
+				Span:        tsSpan{Start: nsStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		case p.tokenizer.CurrentToken.Type == TLeftBrace:
+			valList, inlineTypes := p.importsListTS()
+			for _, item := range valList.Items {
+				imported := string(item.ImportedBinding)
+				if item.ModuleExportName != nil {
+					imported = item.ModuleExportName.StringValue()
+				}
+				span, _ := p.typeInfo.spanOf(item)
+				specs = append(specs, &tsTypeImportSpecifier{
+					ImportedName: imported,
+					LocalName:    string(item.ImportedBinding),
+					Span:         span,
+				})
+			}
+			specs = append(specs, inlineTypes...)
+		default:
+			defStart := p.tokenizer.CurrentStartIndex()
+			defName := string(p.bindingIdentifier())
+			if p.tokenizer.CurrentToken.Type == TComma {
+				panic(p.earlyError("a type-only import can specify a default import or named bindings, but not both"))
+			}
+			specs = append(specs, &tsTypeImportSpecifier{
+				ImportedName: "default",
+				LocalName:    defName,
+				IsDefault:    true,
+				Span:         tsSpan{Start: defStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		p.mustMatchContextualKeyword("from")
+		moduleSpecifier := p.stringLiteral()
+		p.automaticSemicolonInsertion()
+		if scope := p.currentTSScope(); scope != nil {
+			scope.TypeImports = append(scope.TypeImports, &tsTypeImportDecl{
+				ModuleSpecifier: moduleSpecifier.Value,
+				Specifiers:      specs,
+				Span:            tsSpan{Start: importStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return p.emptyModuleItem()
+	}
+
+	importClause, inlineTypes := p.importClauseTS()
 	p.mustMatchContextualKeyword("from")
 	moduleSpecifier := p.stringLiteral()
 	p.automaticSemicolonInsertion()
-	return &ModuleItemImportDeclaration{
-		ImportDeclaration: &ImportDeclaration{
-			ImportClause:    importClause,
+
+	if len(inlineTypes) > 0 {
+		if scope := p.currentTSScope(); scope != nil {
+			scope.TypeImports = append(scope.TypeImports, &tsTypeImportDecl{
+				ModuleSpecifier: moduleSpecifier.Value,
+				Specifiers:      inlineTypes,
+				Span:            tsSpan{Start: importStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+	}
+
+	// Under verbatimModuleSyntax, `import { type A } from "m"` preserves the
+	// module side-effect import while dropping type-only specifiers.
+	if importClause.ImportedDefaultBinding == "" && importClause.NamespaceImport == "" &&
+		(importClause.NamedImports == nil || len(importClause.NamedImports.Items) == 0) {
+		decl := &ImportDeclaration{
 			ModuleSpecifier: moduleSpecifier,
-		},
+		}
+		p.recordSpan(decl, importStart)
+		return &ModuleItemImportDeclaration{
+			ImportDeclaration: decl,
+		}
+	}
+
+	decl := &ImportDeclaration{
+		ImportClause:    importClause,
+		ModuleSpecifier: moduleSpecifier,
+	}
+	p.recordSpan(decl, importStart)
+	return &ModuleItemImportDeclaration{
+		ImportDeclaration: decl,
 	}
 }
 
-func (p *Parser) importClause() *ImportClause {
+func (p *Parser) importClauseTS() (*ImportClause, []*tsTypeImportSpecifier) {
 	clause := &ImportClause{}
+	var inlineTypes []*tsTypeImportSpecifier
 	switch {
 	case p.tokenizer.Match(TStar):
 		// import * as ns from "m"
@@ -422,8 +778,8 @@ func (p *Parser) importClause() *ImportClause {
 		}
 		clause.NamespaceImport = namespace
 	case p.tokenizer.CurrentToken.Type == TLeftBrace:
-		// import { a, b } from "m" — importsList consumes the brace itself.
-		clause.NamedImports = p.importsList()
+		// import { a, type b } from "m"
+		clause.NamedImports, inlineTypes = p.importsListTS()
 	default:
 		// import default from "m" [ , { named } | * as ns ] from "m"
 		defaultBinding, ok := parserRecoverOk(p, p.bindingIdentifier)
@@ -440,22 +796,44 @@ func (p *Parser) importClause() *ImportClause {
 				}
 				clause.NamespaceImport = namespace
 			} else {
-				clause.NamedImports = p.importsList()
+				clause.NamedImports, inlineTypes = p.importsListTS()
 			}
 		}
 	}
-	return clause
+	return clause, inlineTypes
 }
 
-func (p *Parser) importsList() *ImportsList {
+func (p *Parser) importsListTS() (*ImportsList, []*tsTypeImportSpecifier) {
 	p.tokenizer.MustMatch(TLeftBrace)
 	var items []*ImportSpecifier
+	var typeItems []*tsTypeImportSpecifier
 	for {
+		if p.tokenizer.CurrentToken.Type == TRightBrace {
+			break
+		}
+		specStart := p.tokenizer.CurrentStartIndex()
+		isType := p.isInlineTypeSpecifierModifier()
+		if isType {
+			p.tokenizer.Next() // consume inline "type"
+		}
 		item, ok := p.importSpecifier()
 		if !ok {
 			break
 		}
-		items = append(items, item)
+		p.recordSpan(item, specStart)
+		if isType {
+			imported := string(item.ImportedBinding)
+			if item.ModuleExportName != nil {
+				imported = item.ModuleExportName.StringValue()
+			}
+			typeItems = append(typeItems, &tsTypeImportSpecifier{
+				ImportedName: imported,
+				LocalName:    string(item.ImportedBinding),
+				Span:         tsSpan{Start: specStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		} else {
+			items = append(items, item)
+		}
 		if p.tokenizer.Match(TComma) {
 			continue
 		}
@@ -466,7 +844,7 @@ func (p *Parser) importsList() *ImportsList {
 	p.tokenizer.MustMatch(TRightBrace)
 	return &ImportsList{
 		Items: items,
-	}
+	}, typeItems
 }
 
 func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
@@ -496,8 +874,10 @@ func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
 // MARK: - ParserContext
 
 type ParserContext struct {
-	FileName string
-	BaseDir  string
+	FileName    string
+	BaseDir     string
+	Syntax      SyntaxMode
+	RetainTypes bool
 }
 
 // MARK: - Precedence
@@ -741,7 +1121,9 @@ func (p *Parser) functionBody(functionType FunctionType) *FunctionBody {
 	p.activeLabels = make(map[string]bool)
 	p.inAsync = functionType == FunctionTypeAsync || functionType == FunctionTypeAsyncGenerator
 	p.inGenerator = functionType == FunctionTypeGenerator || functionType == FunctionTypeAsyncGenerator
+	decls := p.pushTSScope()
 	defer func() {
+		p.popTSScope()
 		p.inFunctionBody = inFunctionBodyBefore
 		p.inIteration = inIterationBefore
 		p.inBreakable = inBreakableBefore
@@ -751,23 +1133,52 @@ func (p *Parser) functionBody(functionType FunctionType) *FunctionBody {
 	}()
 
 	list := p.statementList()
-	return &FunctionBody{
+	body := &FunctionBody{
 		StatementList: list,
 		Type:          functionType,
 	}
+	p.bindTSScope(body, decls)
+	return body
 }
 
 func (p *Parser) statementListItem() (stmt StatementListItem) {
 	t := p.tokenizer.CurrentToken
+	if p.allowTypes {
+		switch {
+		case p.isTSTypeAliasStart():
+			p.parseTSTypeAliasDeclaration(false)
+			return &StatementListItemStatement{Statement: &StatementEmpty{}}
+		case p.isTSInterfaceStart():
+			p.parseTSInterfaceDeclaration(false)
+			return &StatementListItemStatement{Statement: &StatementEmpty{}}
+		case p.isTSDeclareStart():
+			p.parseTSDeclareDeclaration(false)
+			return &StatementListItemStatement{Statement: &StatementEmpty{}}
+		case p.isTSNamespaceStart():
+			panic(p.earlyError("runtime 'namespace' declarations are not supported; use ES modules instead"))
+		case p.isTSEnumStart():
+			d := p.parseTSEnumDeclaration(false, false)
+			return &StatementListItemDeclaration{Declaration: d}
+		case p.isTSAbstractClassStart():
+			d := p.classDeclarationWithAbstract(true, false)
+			return &StatementListItemDeclaration{Declaration: d}
+		}
+	}
 	switch t.Type {
 	case TFunction, TLet, TConst, TClass:
-		d := p.declaration()
+		d := p.declarationOrOverload()
+		if d == nil {
+			return &StatementListItemStatement{Statement: &StatementEmpty{}}
+		}
 		stmt = &StatementListItemDeclaration{
 			Declaration: d,
 		}
 	case TIdentifier:
 		if t.Value == "async" && p.tokenizer.NextToken.Type == TFunction && !p.hasLineTerminatorBetween(t, p.tokenizer.NextToken) {
-			d := p.declaration()
+			d := p.declarationOrOverload()
+			if d == nil {
+				return &StatementListItemStatement{Statement: &StatementEmpty{}}
+			}
 			stmt = &StatementListItemDeclaration{
 				Declaration: d,
 			}
@@ -960,6 +1371,12 @@ func (p *Parser) tryStatement() *TryStatement {
 					identifier: p.bindingIdentifier(),
 				}
 			}
+			if p.allowTypes && p.tokenizer.Match(TColon) {
+				catchType := p.parseTSType()
+				if p.typeInfo != nil {
+					p.typeInfo.CatchTypes[catchParameter] = catchType
+				}
+			}
 			p.tokenizer.MustMatch(TRightParen)
 		}
 		catch = p.block()
@@ -1061,36 +1478,80 @@ func (p *Parser) functionDeclaration() *FunctionDeclaration {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TFunction)
 	identifier := p.bindingIdentifier()
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
+	if p.allowTypes && p.tokenizer.CurrentToken.Type != TLeftBrace {
+		p.automaticSemicolonInsertion()
+		if scope := p.currentTSScope(); scope != nil {
+			scope.FunctionOverloads[string(identifier)] = append(scope.FunctionOverloads[string(identifier)], &tsFunctionSignature{
+				Name:       string(identifier),
+				TypeParams: typeParams,
+				ThisType:   thisType,
+				Params:     paramMetas,
+				ReturnType: returnType,
+				Span:       tsSpan{Start: startOffset, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return nil
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeNormal)
 	p.tokenizer.MustMatch(TRightBrace)
 	endIndex := p.tokenizer.PreviousToken.EndIndex
 	sourceText := p.SourceText[startOffset:endIndex]
-	return &FunctionDeclaration{
+	decl := &FunctionDeclaration{
 		Identifier:       identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             functionBody,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.Functions[decl] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return decl
 }
 
 func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.mustMatchContextualKeyword("async")
 	p.noLineTerminatorHere()
+	var typeParams []*tsTypeParamDecl
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		if p.tokenizer.Match(TLeftParen) {
-			params = p.formalParameters()
+		if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+			typeParams = p.parseTSTypeParameters()
+			p.tokenizer.MustMatch(TLeftParen)
+			params, paramMetas, thisType = p.formalParametersTS(false)
+			p.tokenizer.MustMatch(TRightParen)
+		} else if p.tokenizer.Match(TLeftParen) {
+			params, paramMetas, thisType = p.formalParametersTS(false)
 			p.tokenizer.MustMatch(TRightParen)
 		} else {
+			paramStart := p.tokenizer.CurrentStartIndex()
 			identifier := p.bindingIdentifier()
 			params = &FormalParameters{
 				Items: []FormalParametersItem{
@@ -1103,8 +1564,18 @@ func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 					},
 				},
 			}
+			if p.allowTypes {
+				paramMetas = []*tsParamMeta{{
+					Name: string(identifier),
+					Span: tsSpan{Start: paramStart, End: p.tokenizer.PreviousToken.EndIndex},
+				}}
+			}
 		}
 	})
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TArrow)
 	p.commitSpeculation()
@@ -1130,12 +1601,24 @@ func (p *Parser) asyncArrowFunction() *AsyncArrowFunction {
 			},
 		}
 	}
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &AsyncArrowFunction{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	fn := &AsyncArrowFunction{
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		p.typeInfo.Functions[fn] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return fn
 }
 
 func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
@@ -1149,24 +1632,46 @@ func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 			identifier = p.bindingIdentifier()
 		}
 	})
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.validateContextualIdentifiersInParams(params, true, false)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsync)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &AsyncFunctionExpression{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	fn := &AsyncFunctionExpression{
 		Identifier:       identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		p.typeInfo.Functions[fn] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return fn
 }
 
 func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpression {
@@ -1181,24 +1686,46 @@ func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpr
 			identifier = p.bindingIdentifier()
 		}
 	})
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.validateContextualIdentifiersInParams(params, true, true)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsyncGenerator)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &PrimaryExpressionAsyncGeneratorExpression{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	fn := &PrimaryExpressionAsyncGeneratorExpression{
 		IdentifierName:   identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		p.typeInfo.Functions[fn] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return fn
 }
 
 func (p *Parser) generatorExpression() *GeneratorExpression {
@@ -1211,50 +1738,94 @@ func (p *Parser) generatorExpression() *GeneratorExpression {
 			identifier = p.bindingIdentifier()
 		}
 	})
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.validateContextualIdentifiersInParams(params, false, true)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeGenerator)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &GeneratorExpression{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	fn := &GeneratorExpression{
 		IdentifierName:   identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		p.typeInfo.Functions[fn] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return fn
 }
 
 func (p *Parser) functionExpression() *FunctionExpression {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TFunction)
 	var identifier IdentifierName
+	var typeParams []*tsTypeParamDecl
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
 		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
 			identifier = p.bindingIdentifier()
 		}
+		if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+			typeParams = p.parseTSTypeParameters()
+		}
 		p.tokenizer.MustMatch(TLeftParen)
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeNormal)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &FunctionExpression{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	fn := &FunctionExpression{
 		Identifier:       identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             functionBody,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		p.typeInfo.Functions[fn] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return fn
 }
 
 func (p *Parser) noLineTerminatorHere() {
@@ -1264,29 +1835,85 @@ func (p *Parser) noLineTerminatorHere() {
 }
 
 func (p *Parser) classDeclaration() *ClassDeclaration {
+	return p.classDeclarationWithAbstract(false, false)
+}
+
+func (p *Parser) classDeclarationWithAbstract(isAbstract bool, allowAnonymous bool) *ClassDeclaration {
 	startIndex := p.tokenizer.CurrentStartIndex()
+	if isAbstract {
+		p.mustMatchContextualKeyword("abstract")
+	}
 	p.tokenizer.MustMatch(TClass)
-	identifier := p.bindingIdentifier()
-	classTail := p.classTail()
-	sourceText := p.SourceText[startIndex:p.tokenizer.PreviousToken.EndIndex]
-	return &ClassDeclaration{
+	var identifier IdentifierName
+	if !allowAnonymous || (isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) &&
+		(!p.allowTypes || (!p.isContextualKeyword("extends") && !p.isContextualKeyword("implements")))) {
+		identifier = p.bindingIdentifier()
+	}
+	var meta *tsClassMeta
+	if p.allowTypes {
+		meta = &tsClassMeta{
+			Name:       string(identifier),
+			IsAbstract: isAbstract,
+			Members:    make(map[any]*tsClassMemberMeta),
+		}
+		if p.tokenizer.CurrentToken.Type == TLessThan {
+			meta.TypeParams = p.parseTSTypeParameters()
+		}
+	}
+	classTail := p.classTailTS(meta)
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startIndex:endIndex]
+	decl := &ClassDeclaration{
 		IdentifierName: identifier,
 		ClassTail:      classTail,
 		SourceText:     sourceText,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(decl, startIndex, endIndex)
+		if meta != nil {
+			meta.Span = tsSpan{Start: startIndex, End: endIndex}
+			p.typeInfo.Classes[decl] = meta
+		}
+	}
+	return decl
 }
 
 func (p *Parser) classTail() *ClassTail {
+	return p.classTailTS(nil)
+}
+
+func (p *Parser) classTailTS(meta *tsClassMeta) *ClassTail {
 	var classHeritage Expression
 	if p.matchContextualKeyword("extends") {
-		if p.tokenizer.CurrentToken.Type == TSlash {
-			p.tokenizer.ReinterpretCurrentSlashAsRegularExpression()
+		if p.allowTypes {
+			classHeritage = p.parseTSClassHeritageBase()
+			if p.tokenizer.CurrentToken.Type == TLessThan {
+				typeArgs := p.parseTSTypeArguments()
+				if meta != nil {
+					meta.SuperTypeArgs = typeArgs
+				}
+			}
+		} else {
+			if p.tokenizer.CurrentToken.Type == TSlash {
+				p.tokenizer.ReinterpretCurrentSlashAsRegularExpression()
+			}
+			classHeritage = p.expression(p.acceptContextLowest())
 		}
-		classHeritage = p.expression(p.acceptContextLowest())
+	}
+	if p.allowTypes && p.matchContextualKeyword("implements") {
+		for {
+			ref := p.parseTSTypeReference()
+			if meta != nil {
+				meta.Implements = append(meta.Implements, ref)
+			}
+			if !p.tokenizer.Match(TComma) {
+				break
+			}
+		}
 	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	p.commitSpeculation()
-	classBody := p.classBody()
+	classBody := p.classBodyTS(meta)
 	p.tokenizer.MustMatch(TRightBrace)
 	return &ClassTail{
 		ClassHeritage: classHeritage,
@@ -1294,7 +1921,7 @@ func (p *Parser) classTail() *ClassTail {
 	}
 }
 
-func (p *Parser) classBody() *ClassBody {
+func (p *Parser) classBodyTS(meta *tsClassMeta) *ClassBody {
 	var items []ClassElement
 	inClassBody := p.inClassBody
 	p.inClassBody = true
@@ -1305,13 +1932,201 @@ func (p *Parser) classBody() *ClassBody {
 		if p.tokenizer.CurrentToken.Type == TRightBrace {
 			break
 		}
-		items = append(items, p.classElement())
+		if p.tokenizer.Match(TSemicolon) {
+			continue
+		}
+		elem := p.classElementTS(meta)
+		if elem != nil {
+			if _, empty := elem.(*ClassElementEmpty); !empty {
+				items = append(items, elem)
+			}
+		}
 	}
 	return &ClassBody{
 		ClassElementList: &ClassElementList{
 			Items: items,
 		},
 	}
+}
+
+func (p *Parser) classElementTS(meta *tsClassMeta) ClassElement {
+	defer func() {
+		p.tokenizer.Match(TSemicolon)
+	}()
+	if !p.allowTypes {
+		return p.classElement()
+	}
+
+	elemStart := p.tokenizer.CurrentStartIndex()
+	mods := p.parseTSClassMemberModifiers()
+
+	// Static initialization block: `static { ... }`
+	if mods.isStatic && !mods.hasAccess && !mods.isReadonly && !mods.isAbstract && !mods.isDeclare && p.tokenizer.Match(TLeftBrace) {
+		inFunctionBodyBefore := p.inFunctionBody
+		inIterationBefore := p.inIteration
+		inBreakableBefore := p.inBreakable
+		activeLabelsBefore := p.activeLabels
+		inAsyncBefore := p.inAsync
+		inGeneratorBefore := p.inGenerator
+		p.inFunctionBody = false
+		p.inIteration = false
+		p.inBreakable = false
+		p.activeLabels = make(map[string]bool)
+		p.inAsync = false
+		p.inGenerator = false
+		decls := p.pushTSScope()
+		defer func() {
+			p.popTSScope()
+			p.inFunctionBody = inFunctionBodyBefore
+			p.inIteration = inIterationBefore
+			p.inBreakable = inBreakableBefore
+			p.activeLabels = activeLabelsBefore
+			p.inAsync = inAsyncBefore
+			p.inGenerator = inGeneratorBefore
+		}()
+		statementList := p.statementList()
+		p.tokenizer.MustMatch(TRightBrace)
+		block := &ClassElementStaticBlock{
+			StatementList: statementList,
+		}
+		p.bindTSScope(block, decls)
+		p.recordSpan(block, elemStart)
+		return block
+	}
+
+	// Class index signature: `[key: string]: ValueType;`
+	if p.tokenizer.CurrentToken.Type == TLeftBracket && p.looksLikeTSIndexSignature() {
+		idxName, idxType, valType := p.parseTSIndexSignatureBody()
+		p.automaticSemicolonInsertion()
+		if meta != nil {
+			meta.ErasedMembers = append(meta.ErasedMembers, &tsErasedClassMember{
+				Kind:          tsMemberIndex,
+				Accessibility: mods.accessibility,
+				IsStatic:      mods.isStatic,
+				IsReadonly:    mods.isReadonly,
+				IndexName:     idxName,
+				IndexType:     idxType,
+				FieldType:     valType,
+				Span:          tsSpan{Start: elemStart, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return &ClassElementEmpty{}
+	}
+
+	// Try method definition (including overload/abstract/declare method signatures).
+	type methodParseResult struct {
+		def       *MethodDefinition
+		erasedSig *tsErasedClassMember
+		optional  bool
+	}
+	if res, ok := parserRecoverOk(p, func() methodParseResult {
+		def, erasedSig, optional := p.methodDefinitionTS(MethodDefinitionTypeNil, true, mods, elemStart)
+		return methodParseResult{def: def, erasedSig: erasedSig, optional: optional}
+	}); ok {
+		if res.erasedSig != nil {
+			if meta != nil {
+				meta.ErasedMembers = append(meta.ErasedMembers, res.erasedSig)
+			}
+			return &ClassElementEmpty{}
+		}
+		elem := &ClassElementMethodDefinition{
+			MethodDefinition: res.def,
+			IsStatic:         mods.isStatic,
+		}
+		if p.typeInfo != nil {
+			p.recordSpan(elem, elemStart)
+			if meta != nil {
+				meta.Members[elem] = &tsClassMemberMeta{
+					Accessibility: mods.accessibility,
+					IsStatic:      mods.isStatic,
+					IsReadonly:    mods.isReadonly,
+					IsOverride:    mods.isOverride,
+					IsAbstract:    mods.isAbstract,
+					Optional:      res.optional,
+					Span:          tsSpan{Start: elemStart, End: p.tokenizer.PreviousToken.EndIndex},
+				}
+			}
+		}
+		return elem
+	}
+
+	// Field definition (concrete or erased `declare` / `abstract`).
+	field, fieldMeta, erasedField := p.fieldDefinitionTS(mods, elemStart)
+	if erasedField != nil {
+		if meta != nil {
+			meta.ErasedMembers = append(meta.ErasedMembers, erasedField)
+		}
+		return &ClassElementEmpty{}
+	}
+	elem := &ClassElementFieldDefinition{
+		IsStatic:        mods.isStatic,
+		FieldDefinition: field,
+	}
+	if p.typeInfo != nil {
+		p.recordSpan(elem, elemStart)
+		if meta != nil && fieldMeta != nil {
+			meta.Members[elem] = fieldMeta
+		}
+	}
+	return elem
+}
+
+func (p *Parser) fieldDefinitionTS(mods tsClassMemberModifiers, elemStart int) (*FieldDefinition, *tsClassMemberMeta, *tsErasedClassMember) {
+	propertyName, ok := p.classElementName()
+	if !ok {
+		panic(p.parseFailure("class field requires a property name"))
+	}
+	optional := p.tokenizer.Match(TQuestion)
+	definite := !optional && p.tokenizer.Match(TNot)
+	var fieldType tsTypeNode
+	if p.tokenizer.Match(TColon) {
+		fieldType = p.parseTSType()
+	}
+	var initializer Expression
+	if p.tokenizer.Match(TEquals) {
+		if mods.isDeclare || mods.isAbstract {
+			panic(p.earlyError("ambient or abstract class field cannot have an initializer"))
+		}
+		p.withAsyncGeneratorScope(false, false, func() {
+			initializer = p.expression(p.acceptContextLowest())
+		})
+	}
+	p.automaticSemicolonInsertion()
+	end := p.tokenizer.PreviousToken.EndIndex
+
+	if mods.isDeclare || mods.isAbstract {
+		return nil, nil, &tsErasedClassMember{
+			Kind:          tsMemberProperty,
+			Name:          propertyNameDisplay(propertyName),
+			Accessibility: mods.accessibility,
+			IsStatic:      mods.isStatic,
+			IsReadonly:    mods.isReadonly,
+			IsOverride:    mods.isOverride,
+			IsAbstract:    mods.isAbstract,
+			IsDeclare:     mods.isDeclare,
+			Optional:      optional,
+			Definite:      definite,
+			FieldType:     fieldType,
+			Span:          tsSpan{Start: elemStart, End: end},
+		}
+	}
+
+	field := &FieldDefinition{
+		PropertyName: propertyName,
+		Initializer:  initializer,
+	}
+	memberMeta := &tsClassMemberMeta{
+		Accessibility: mods.accessibility,
+		IsStatic:      mods.isStatic,
+		IsReadonly:    mods.isReadonly,
+		IsOverride:    mods.isOverride,
+		IsAbstract:    mods.isAbstract,
+		Optional:      optional,
+		Definite:      definite,
+		FieldType:     fieldType,
+		Span:          tsSpan{Start: elemStart, End: end},
+	}
+	return field, memberMeta, nil
 }
 
 func (p *Parser) classElement() ClassElement {
@@ -1438,37 +2253,72 @@ func (p *Parser) bindingList() *BindingList {
 }
 
 func (p *Parser) lexicalBinding() *LexicalBinding {
+	start := p.tokenizer.CurrentStartIndex()
 	var identifier IdentifierName
 	var pattern *BindingPattern
+	var definite bool
+	var ann tsTypeNode
 	if p.tokenizer.CurrentToken.Type == TLeftBrace || p.tokenizer.CurrentToken.Type == TLeftBracket {
 		pattern = p.bindingPattern()
+		if p.allowTypes && p.tokenizer.Match(TColon) {
+			ann = p.parseTSType()
+		}
 	} else {
 		identifier = p.bindingIdentifier()
+		if p.allowTypes {
+			if p.tokenizer.CurrentToken.Type == TNot && p.tokenizer.NextToken.Type == TColon {
+				p.tokenizer.Next()
+				definite = true
+			}
+			if p.tokenizer.Match(TColon) {
+				ann = p.parseTSType()
+			}
+		}
 	}
 	var init Expression
 	if p.tokenizer.CurrentToken.Type == TEquals {
+		if definite {
+			panic(p.earlyError("variable with definite assignment assertion '!' cannot have an initializer"))
+		}
 		p.tokenizer.Next()
 		init = p.expression(p.acceptContextHigherThan(TComma))
 	}
 	if pattern != nil && init == nil {
 		panic(p.parseFailure("lexicalBinding: a binding pattern requires an initializer"))
 	}
-	return &LexicalBinding{
+	binding := &LexicalBinding{
 		Identifier:     identifier,
 		BindingPattern: pattern,
 		Initializer:    init,
 	}
+	if p.typeInfo != nil {
+		p.recordSpan(binding, start)
+		if ann != nil || definite {
+			p.typeInfo.Bindings[binding] = &tsBindingMeta{
+				Type:     ann,
+				Definite: definite,
+				Span:     tsSpan{Start: start, End: p.tokenizer.PreviousToken.EndIndex},
+			}
+		}
+	}
+	return binding
 }
 
 func (p *Parser) hoistableDeclaration() DeclarationHoistable {
 	t := p.tokenizer.CurrentToken
 	if t.Type == TFunction && p.tokenizer.NextToken.Type == TStar {
 		d := p.generatorDeclaration()
+		if d == nil {
+			return nil
+		}
 		return &DeclarationHoistableGenerator{
 			GeneratorDeclaration: d,
 		}
 	} else if t.Type == TFunction {
 		functionDeclaration := p.functionDeclaration()
+		if functionDeclaration == nil {
+			return nil
+		}
 		return &DeclarationHoistableFunction{
 			FunctionDeclaration: functionDeclaration,
 		}
@@ -1479,12 +2329,19 @@ func (p *Parser) hoistableDeclaration() DeclarationHoistable {
 		p.tokenizer.MustMatch(TFunction)
 		if p.tokenizer.CurrentToken.Type == TStar {
 			d := p.asyncGeneratorDeclaration(startOffset)
+			if d == nil {
+				return nil
+			}
 			return &DeclarationHoistableAsyncGenerator{
 				AsyncGeneratorDeclaration: d,
 			}
 		}
+		d := p.asyncFunctionDeclaration(startOffset)
+		if d == nil {
+			return nil
+		}
 		return &DeclarationHoistableAsyncFunction{
-			AsyncFunctionDeclaration: p.asyncFunctionDeclaration(startOffset),
+			AsyncFunctionDeclaration: d,
 		}
 
 	}
@@ -1493,47 +2350,122 @@ func (p *Parser) hoistableDeclaration() DeclarationHoistable {
 
 func (p *Parser) asyncFunctionDeclaration(startOffset int) *AsyncFunctionDeclaration {
 	identifier := p.bindingIdentifier()
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		params = p.formalParameters()
+		params, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(params)
 	p.validateContextualIdentifiersInParams(params, true, false)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
+	if p.allowTypes && p.tokenizer.CurrentToken.Type != TLeftBrace {
+		p.automaticSemicolonInsertion()
+		if scope := p.currentTSScope(); scope != nil {
+			scope.FunctionOverloads[string(identifier)] = append(scope.FunctionOverloads[string(identifier)], &tsFunctionSignature{
+				Name:       string(identifier),
+				TypeParams: typeParams,
+				ThisType:   thisType,
+				Params:     paramMetas,
+				ReturnType: returnType,
+				IsAsync:    true,
+				Span:       tsSpan{Start: startOffset, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return nil
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsync)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &AsyncFunctionDeclaration{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	decl := &AsyncFunctionDeclaration{
 		Identifier:       identifier,
 		FormalParameters: params,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.Functions[decl] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return decl
 }
 
 func (p *Parser) asyncGeneratorDeclaration(startOffset int) *AsyncGeneratorDeclaration {
 	p.tokenizer.MustMatch(TStar)
 	identifier := p.bindingIdentifier()
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var formalParams *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		formalParams = p.formalParameters()
+		formalParams, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(formalParams)
 	p.validateContextualIdentifiersInParams(formalParams, true, true)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
+	if p.allowTypes && p.tokenizer.CurrentToken.Type != TLeftBrace {
+		p.automaticSemicolonInsertion()
+		if scope := p.currentTSScope(); scope != nil {
+			scope.FunctionOverloads[string(identifier)] = append(scope.FunctionOverloads[string(identifier)], &tsFunctionSignature{
+				Name:        string(identifier),
+				TypeParams:  typeParams,
+				ThisType:    thisType,
+				Params:      paramMetas,
+				ReturnType:  returnType,
+				IsAsync:     true,
+				IsGenerator: true,
+				Span:        tsSpan{Start: startOffset, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return nil
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(FunctionTypeAsyncGenerator)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &AsyncGeneratorDeclaration{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	decl := &AsyncGeneratorDeclaration{
 		Identifier:       identifier,
 		FormalParameters: formalParams,
 		SourceText:       sourceText,
 		Body:             body,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.Functions[decl] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return decl
 }
 
 func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
@@ -1541,28 +2473,79 @@ func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
 	p.tokenizer.MustMatch(TFunction)
 	p.tokenizer.MustMatch(TStar)
 	identifier := p.bindingIdentifier()
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
+	}
 	p.tokenizer.MustMatch(TLeftParen)
 	var formalParams *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		formalParams = p.formalParameters()
+		formalParams, paramMetas, thisType = p.formalParametersTS(false)
 	})
 	p.validateFormalParameters(formalParams)
 	p.validateContextualIdentifiersInParams(formalParams, false, true)
 	p.tokenizer.MustMatch(TRightParen)
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
+	if p.allowTypes && p.tokenizer.CurrentToken.Type != TLeftBrace {
+		p.automaticSemicolonInsertion()
+		if scope := p.currentTSScope(); scope != nil {
+			scope.FunctionOverloads[string(identifier)] = append(scope.FunctionOverloads[string(identifier)], &tsFunctionSignature{
+				Name:        string(identifier),
+				TypeParams:  typeParams,
+				ThisType:    thisType,
+				Params:      paramMetas,
+				ReturnType:  returnType,
+				IsGenerator: true,
+				Span:        tsSpan{Start: startOffset, End: p.tokenizer.PreviousToken.EndIndex},
+			})
+		}
+		return nil
+	}
 	p.tokenizer.MustMatch(TLeftBrace)
 	functionBody := p.functionBody(FunctionTypeGenerator)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex]
-	return &GeneratorDeclaration{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startOffset:endIndex]
+	decl := &GeneratorDeclaration{
 		Identifier:       identifier,
 		FormalParameters: formalParams,
 		SourceText:       sourceText,
 		Body:             functionBody,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.Functions[decl] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return decl
 }
 
 func (p *Parser) declaration() Declaration {
+	d := p.declarationOrOverload()
+	if d == nil {
+		panic(p.parseFailure("declaration: expected declaration body"))
+	}
+	return d
+}
+
+func (p *Parser) declarationOrOverload() Declaration {
 	t := p.tokenizer.CurrentToken
+	if p.allowTypes && p.isTSEnumStart() {
+		return p.parseTSEnumDeclaration(false, false)
+	}
+	if p.allowTypes && p.isTSAbstractClassStart() {
+		return p.classDeclarationWithAbstract(true, false)
+	}
 	if t.Type == TFunction || p.isContextualKeyword("async") {
 		return p.hoistableDeclaration()
 	}
@@ -1635,6 +2618,8 @@ func (p *Parser) caseClause() *CaseClause {
 	p.tokenizer.MustMatch(TCase)
 	expression := p.expression(p.acceptContextLowest())
 	p.tokenizer.MustMatch(TColon)
+	decls := p.pushTSScope()
+	defer p.popTSScope()
 	var statements []StatementListItem
 	for {
 		tt := p.tokenizer.CurrentToken.Type
@@ -1646,15 +2631,19 @@ func (p *Parser) caseClause() *CaseClause {
 		}
 		statements = append(statements, p.statementListItem())
 	}
-	return &CaseClause{
+	clause := &CaseClause{
 		Expression:    expression,
 		StatementList: statements,
 	}
+	p.bindTSScope(clause, decls)
+	return clause
 }
 
 func (p *Parser) defaultClause() *DefaultClause {
 	p.tokenizer.MustMatch(TDefault)
 	p.tokenizer.MustMatch(TColon)
+	decls := p.pushTSScope()
+	defer p.popTSScope()
 	var statements []StatementListItem
 	for {
 		tt := p.tokenizer.CurrentToken.Type
@@ -1666,9 +2655,11 @@ func (p *Parser) defaultClause() *DefaultClause {
 		}
 		statements = append(statements, p.statementListItem())
 	}
-	return &DefaultClause{
+	clause := &DefaultClause{
 		StatementList: statements,
 	}
+	p.bindTSScope(clause, decls)
+	return clause
 }
 
 // MARK: - Iteration
@@ -1940,6 +2931,7 @@ func (p *Parser) whileStatement() *WhileStatement {
 // MARK: - CompletionTypeReturn
 
 func (p *Parser) returnStatement() *ReturnStatement {
+	start := p.tokenizer.CurrentStartIndex()
 	keyword := p.tokenizer.CurrentToken
 	p.tokenizer.MustMatch(TReturn)
 	t := p.tokenizer.CurrentToken
@@ -1950,13 +2942,17 @@ func (p *Parser) returnStatement() *ReturnStatement {
 
 	if t.Type == TSemicolon || t.Type == TRightBrace || t.Type == TEOF || p.followedByLineTerminator(keyword) {
 		p.automaticSemicolonInsertion()
-		return &ReturnStatement{}
+		stmt := &ReturnStatement{}
+		p.recordSpan(stmt, start)
+		return stmt
 	}
 	expr := p.expression(p.acceptContextLowest())
 	p.automaticSemicolonInsertion()
-	return &ReturnStatement{
+	stmt := &ReturnStatement{
 		Expression: expr,
 	}
+	p.recordSpan(stmt, start)
+	return stmt
 }
 
 // MARK: - Condition
@@ -2073,6 +3069,7 @@ func (p *Parser) awaitExpression() (*AwaitExpression, bool) {
 
 func (p *Parser) newExpression() (*NewExpression, bool) {
 	t := p.tokenizer.CurrentToken
+	start := p.tokenizer.CurrentStartIndex()
 
 	previous := p.callExpressionForbidden
 	p.callExpressionForbidden = true
@@ -2087,15 +3084,35 @@ func (p *Parser) newExpression() (*NewExpression, bool) {
 	accept := p.acceptContext(TNew)
 	expr := p.expression(accept)
 	p.callExpressionForbidden = previous
+
+	var typeArgs []tsTypeNode
+	if p.allowTypes && p.typeInfo != nil {
+		if wrappers := p.typeInfo.TypeWrappers[expr]; len(wrappers) > 0 && wrappers[len(wrappers)-1].Kind == tsWrapInstantiation {
+			typeArgs = wrappers[len(wrappers)-1].TypeArgs
+			if len(wrappers) == 1 {
+				delete(p.typeInfo.TypeWrappers, expr)
+			} else {
+				p.typeInfo.TypeWrappers[expr] = wrappers[:len(wrappers)-1]
+			}
+		}
+	}
+
 	// can be called without parens, like: `new Date`
 	var args Arguments
 	if p.tokenizer.CurrentToken.Type == TLeftParen {
 		args = p.arguments()
 	}
-	return &NewExpression{
+	newExpr := &NewExpression{
 		Callee:    expr,
 		Arguments: args,
-	}, true
+	}
+	if p.typeInfo != nil {
+		p.recordSpan(newExpr, start)
+		if len(typeArgs) > 0 {
+			p.typeInfo.CallTypeArgs[newExpr] = typeArgs
+		}
+	}
+	return newExpr, true
 }
 
 // tryUnaryExpression accept unary token
@@ -2214,6 +3231,7 @@ func isSimpleAssignmentTarget(expression Expression) bool {
 }
 
 func (p *Parser) expression(accept *acceptContext) Expression {
+	start := p.tokenizer.CurrentStartIndex()
 	var expr Expression
 	if unary, ok := p.tryUnaryExpression(); ok {
 		expr = unary
@@ -2236,9 +3254,89 @@ func (p *Parser) expression(accept *acceptContext) Expression {
 	} else {
 		expr = p.primaryExpression()
 	}
+	if p.typeInfo != nil {
+		if _, exists := p.typeInfo.Spans[expr]; !exists {
+			p.recordSpan(expr, start)
+		}
+	}
 
 	for {
 		nextToken := p.tokenizer.CurrentToken
+
+		// Fix lexer ambiguity when a postfix `!` is followed by `/` (e.g. `a! / b / c`).
+		if p.allowTypes && nextToken.Type == TRegularExpression && !p.followedByLineTerminator(p.tokenizer.PreviousToken) {
+			p.tokenizer.ReinterpretCurrentRegExpAsSlash()
+			nextToken = p.tokenizer.CurrentToken
+		}
+
+		// TypeScript postfix non-null assertion `expr!` (precedence 18, no line terminator).
+		if p.allowTypes && nextToken.Type == TNot && !p.followedByLineTerminator(p.tokenizer.PreviousToken) {
+			if accept.precedence > 18 {
+				return expr
+			}
+			bangStart := nextToken.StartIndex
+			p.tokenizer.Next()
+			if p.typeInfo != nil {
+				p.typeInfo.addWrapper(expr, tsExprWrapper{
+					Kind: tsWrapNonNull,
+					Span: tsSpan{Start: bangStart, End: p.tokenizer.PreviousToken.EndIndex},
+				})
+				p.recordSpan(expr, start)
+			}
+			continue
+		}
+
+		// TypeScript generic call / tagged template / instantiation `<TypeArgs>` (precedence 18),
+		// checked before relational `<` (precedence 9) so `1 + fn<number>(2)` and `new Foo<T>(x)`
+		// do not exit the Pratt loop early.
+		if p.allowTypes && nextToken.Type == TLessThan && accept.precedence <= 18 {
+			if nextExpr, ok := p.tryParseGenericCallOrInstantiation(expr); ok {
+				expr = nextExpr
+				p.recordSpan(expr, start)
+				continue
+			}
+		}
+
+		// TypeScript `expr as Type`, `expr as const`, `expr satisfies Type`
+		// (relational precedence 9, left-associative, no line terminator before keyword).
+		if p.allowTypes && nextToken.Type == TIdentifier &&
+			(nextToken.Value == "as" || nextToken.Value == "satisfies") &&
+			!p.followedByLineTerminator(p.tokenizer.PreviousToken) {
+			if 9 <= accept.precedence {
+				return expr
+			}
+			op := nextToken.Value
+			opStart := nextToken.StartIndex
+			p.tokenizer.Next()
+			if op == "as" && p.tokenizer.CurrentToken.Type == TConst {
+				p.tokenizer.Next()
+				if p.typeInfo != nil {
+					p.typeInfo.addWrapper(expr, tsExprWrapper{
+						Kind: tsWrapAsConst,
+						Span: tsSpan{Start: opStart, End: p.tokenizer.PreviousToken.EndIndex},
+					})
+					p.typeInfo.NonAssignableExpr[expr] = true
+					p.recordSpan(expr, start)
+				}
+			} else {
+				targetType := p.parseTSType()
+				if p.typeInfo != nil {
+					kind := tsWrapAs
+					if op == "satisfies" {
+						kind = tsWrapSatisfies
+					}
+					p.typeInfo.addWrapper(expr, tsExprWrapper{
+						Kind: kind,
+						Type: targetType,
+						Span: tsSpan{Start: opStart, End: p.tokenizer.PreviousToken.EndIndex},
+					})
+					p.typeInfo.NonAssignableExpr[expr] = true
+					p.recordSpan(expr, start)
+				}
+			}
+			continue
+		}
+
 		newAcceptContext := p.acceptContext(nextToken.Type)
 		if newAcceptContext.precedence < accept.precedence {
 			return expr
@@ -2255,6 +3353,7 @@ func (p *Parser) expression(accept *acceptContext) Expression {
 			return expr
 		}
 		expr = secondary
+		p.recordSpan(expr, start)
 	}
 }
 
@@ -2355,6 +3454,11 @@ func (p *Parser) secondaryExpression(left Expression, accept *acceptContext) Exp
 		TPipePipeEquals,
 		TQuestionQuestionEquals:
 		return p.assignmentExpression(left, accept)
+	case TNot, TTilde, TTypeof, TNew:
+		if p.followedByLineTerminator(p.tokenizer.PreviousToken) {
+			return nil
+		}
+		panic(p.parseFailure("unexpected token " + strconv.Quote(t.Value) + " after expression"))
 	default:
 		panic(p.parseFailure("unexpected token " + strconv.Quote(t.Value) + " after expression"))
 	}
@@ -2363,7 +3467,14 @@ func (p *Parser) secondaryExpression(left Expression, accept *acceptContext) Exp
 func (p *Parser) optionalExpression(left Expression) *OptionalExpression {
 	p.tokenizer.MustMatch(TQuestionDot)
 	property := &OptionalExpressionProperty{Optional: true}
-	if p.tokenizer.CurrentToken.Type == TLeftParen {
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeArgs := p.parseTSTypeArguments()
+		property.Arguments = p.arguments()
+		property.Call = true
+		if p.typeInfo != nil {
+			p.typeInfo.CallTypeArgs[property] = typeArgs
+		}
+	} else if p.tokenizer.CurrentToken.Type == TLeftParen {
 		property.Arguments = p.arguments()
 		property.Call = true
 	} else if p.tokenizer.Match(TLeftBracket) {
@@ -2396,6 +3507,9 @@ func (p *Parser) optionalExpression(left Expression) *OptionalExpression {
 
 func (p *Parser) assignmentExpression(left Expression, accept *acceptContext) *AssignmentExpression {
 	t := p.tokenizer.CurrentToken
+	if p.allowTypes && p.typeInfo != nil && p.typeInfo.NonAssignableExpr[left] {
+		panic(p.earlyError("invalid assignment target"))
+	}
 	validTarget := isSimpleAssignmentTarget(left)
 	if t.Type == TEquals {
 		switch left.(type) {
@@ -2624,12 +3738,21 @@ func (p *Parser) arguments() Arguments {
 
 func (p *Parser) arrowFunction() *ArrowFunction {
 	startOffset := p.tokenizer.CurrentStartIndex()
+	var typeParams []*tsTypeParamDecl
 	var params *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		if p.tokenizer.Match(TLeftParen) {
-			params = p.formalParameters()
+		if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+			typeParams = p.parseTSTypeParameters()
+			p.tokenizer.MustMatch(TLeftParen)
+			params, paramMetas, thisType = p.formalParametersTS(false)
+			p.tokenizer.MustMatch(TRightParen)
+		} else if p.tokenizer.Match(TLeftParen) {
+			params, paramMetas, thisType = p.formalParametersTS(false)
 			p.tokenizer.MustMatch(TRightParen)
 		} else {
+			paramStart := p.tokenizer.CurrentStartIndex()
 			var items []FormalParametersItem
 			bindingElement, ok := p.bindingElement()
 			if !ok {
@@ -2641,8 +3764,18 @@ func (p *Parser) arrowFunction() *ArrowFunction {
 			params = &FormalParameters{
 				Items: items,
 			}
+			if p.allowTypes && bindingElement.SingleNameBinding != nil {
+				paramMetas = []*tsParamMeta{{
+					Name: string(bindingElement.SingleNameBinding.BindingIdentifier),
+					Span: tsSpan{Start: paramStart, End: p.tokenizer.PreviousToken.EndIndex},
+				}}
+			}
 		}
 	})
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		returnType = p.parseTSReturnType()
+	}
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TArrow)
 	p.commitSpeculation()
@@ -2666,11 +3799,23 @@ func (p *Parser) arrowFunction() *ArrowFunction {
 			},
 		}
 	}
-	return &ArrowFunction{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	arrow := &ArrowFunction{
 		FormalParameters: params,
 		Body:             body,
-		SourceText:       p.SourceText[startOffset:p.tokenizer.PreviousToken.EndIndex],
+		SourceText:       p.SourceText[startOffset:endIndex],
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(arrow, startOffset, endIndex)
+		p.typeInfo.Functions[arrow] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: startOffset, End: endIndex},
+		}
+	}
+	return arrow
 }
 
 func (p *Parser) parenthesizedExpression() *ParenthesizedExpression {
@@ -2733,7 +3878,8 @@ func (p *Parser) primaryExpression() PrimaryExpression {
 				}
 				return p.asyncFunctionExpression()
 			}
-			if p.tokenizer.NextToken.Type == TLeftParen || p.tokenizer.NextToken.Type == TIdentifier {
+			if p.tokenizer.NextToken.Type == TLeftParen || p.tokenizer.NextToken.Type == TIdentifier ||
+				(p.allowTypes && p.tokenizer.NextToken.Type == TLessThan) {
 				if expression, ok := parserRecoverOk(p, p.asyncArrowFunction); ok {
 					return expression
 				}
@@ -2743,6 +3889,14 @@ func (p *Parser) primaryExpression() PrimaryExpression {
 			return p.arrowFunction()
 		}
 		return p.identifierReference()
+	case TLessThan:
+		if p.allowTypes {
+			if arrow, ok := parserRecoverOk(p, p.arrowFunction); ok {
+				return arrow
+			}
+			panic(p.earlyError("angle-bracket type assertions '<Type>expr' are not supported; use 'expr as Type' instead"))
+		}
+		return p.literal()
 	case TLeftParen:
 		if e, ok := parserRecoverOk(p, p.arrowFunction); ok {
 			return e
@@ -2834,29 +3988,53 @@ func (p *Parser) classExpression() *ClassExpression {
 	p.tokenizer.MustMatch(TClass)
 	var identifier IdentifierName
 	var classTail *ClassTail
-	if p.isContextualKeyword("extends") && p.tokenizer.NextToken.Type != TLeftBrace {
+	var meta *tsClassMeta
+	if p.allowTypes {
+		meta = &tsClassMeta{
+			Members: make(map[any]*tsClassMemberMeta),
+		}
+	}
+	if p.isContextualKeyword("extends") && p.tokenizer.NextToken.Type != TLeftBrace &&
+		(!p.allowTypes || p.tokenizer.NextToken.Type != TLessThan) {
 		if p.tokenizer.NextToken.Type == TIdentifier && p.tokenizer.NextToken.Value == "extends" {
-			if tail, ok := parserRecoverOk(p, p.classTail); ok {
+			if tail, ok := parserRecoverOk(p, func() *ClassTail { return p.classTailTS(meta) }); ok {
 				classTail = tail
 			} else {
 				identifier = p.bindingIdentifier()
-				classTail = p.classTail()
+				if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+					meta.TypeParams = p.parseTSTypeParameters()
+				}
+				classTail = p.classTailTS(meta)
 			}
 		} else {
-			classTail = p.classTail()
+			classTail = p.classTailTS(meta)
 		}
 	} else {
-		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
+		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) &&
+			(!p.allowTypes || !p.isContextualKeyword("implements")) {
 			identifier = p.bindingIdentifier()
 		}
-		classTail = p.classTail()
+		if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+			meta.TypeParams = p.parseTSTypeParameters()
+		}
+		classTail = p.classTailTS(meta)
 	}
-	sourceText := p.SourceText[startIndex:p.tokenizer.PreviousToken.EndIndex]
-	return &ClassExpression{
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[startIndex:endIndex]
+	expr := &ClassExpression{
 		IdentifierName: identifier,
 		ClassTail:      classTail,
 		SourceText:     sourceText,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(expr, startIndex, endIndex)
+		if meta != nil {
+			meta.Name = string(identifier)
+			meta.Span = tsSpan{Start: startIndex, End: endIndex}
+			p.typeInfo.Classes[expr] = meta
+		}
+	}
+	return expr
 }
 
 func (p *Parser) regularExpressionLiteral() *PrimaryExpressionRegularExpressionLiteral {
@@ -2957,6 +4135,16 @@ func (p *Parser) classElementName() (PropertyName, bool) {
 }
 
 func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesAllowed bool) *MethodDefinition {
+	def, _, _ := p.methodDefinitionTS(methodType, privateNamesAllowed, tsClassMemberModifiers{}, p.tokenizer.CurrentStartIndex())
+	return def
+}
+
+func (p *Parser) methodDefinitionTS(
+	methodType MethodDefinitionType,
+	privateNamesAllowed bool,
+	mods tsClassMemberModifiers,
+	elemStart int,
+) (*MethodDefinition, *tsErasedClassMember, bool) {
 	inMethodDefinition := p.inMethodDefinition
 	inClassConstructor := p.inClassConstructor
 	p.inMethodDefinition = true
@@ -2967,7 +4155,7 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 	}()
 	if methodType == MethodDefinitionTypeNil {
 		if p.tokenizer.Match(TStar) {
-			return p.methodDefinition(MethodDefinitionTypeGenerator, privateNamesAllowed)
+			return p.methodDefinitionTS(MethodDefinitionTypeGenerator, privateNamesAllowed, mods, elemStart)
 		}
 	}
 	var propertyName PropertyName
@@ -2977,24 +4165,39 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 	} else {
 		propertyName, ok = p.propertyName()
 	}
+	if !ok {
+		panic(p.parseFailure("methodDefinition: expected property name"))
+	}
 	if methodType == MethodDefinitionTypeNil && ok {
-		literal, ok := propertyName.(LiteralPropertyName)
-		if p.tokenizer.CurrentToken.Type != TLeftParen && ok {
+		literal, isLit := propertyName.(LiteralPropertyName)
+		curType := p.tokenizer.CurrentToken.Type
+		isMethodStarter := curType == TLeftParen ||
+			(p.allowTypes && (curType == TLessThan || curType == TQuestion))
+		if !isMethodStarter && isLit {
 			isGet := literal.LiteralString() == "get"
 			isSet := literal.LiteralString() == "set"
 			if literal.LiteralString() == "async" && !p.followedByLineTerminator(p.tokenizer.PreviousToken) {
 				if p.tokenizer.Match(TStar) {
-					return p.methodDefinition(MethodDefinitionTypeAsyncGenerator, privateNamesAllowed)
+					return p.methodDefinitionTS(MethodDefinitionTypeAsyncGenerator, privateNamesAllowed, mods, elemStart)
 				}
-				return p.methodDefinition(MethodDefinitionTypeAsync, privateNamesAllowed)
+				return p.methodDefinitionTS(MethodDefinitionTypeAsync, privateNamesAllowed, mods, elemStart)
 			}
 			if isGet {
-				return p.methodDefinition(MethodDefinitionTypeGet, privateNamesAllowed)
+				return p.methodDefinitionTS(MethodDefinitionTypeGet, privateNamesAllowed, mods, elemStart)
 			}
 			if isSet {
-				return p.methodDefinition(MethodDefinitionTypeSet, privateNamesAllowed)
+				return p.methodDefinitionTS(MethodDefinitionTypeSet, privateNamesAllowed, mods, elemStart)
 			}
 		}
+	}
+
+	optional := false
+	if p.allowTypes && privateNamesAllowed && p.tokenizer.Match(TQuestion) {
+		optional = true
+	}
+	var typeParams []*tsTypeParamDecl
+	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
+		typeParams = p.parseTSTypeParameters()
 	}
 	p.tokenizer.MustMatch(TLeftParen)
 	p.commitSpeculation()
@@ -3014,17 +4217,70 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 	}
 	methodInAsync := methodFunctionType == FunctionTypeAsync || methodFunctionType == FunctionTypeAsyncGenerator
 	methodInGenerator := methodFunctionType == FunctionTypeGenerator || methodFunctionType == FunctionTypeAsyncGenerator
+	methodName := propertyNameDisplay(propertyName)
+	isConstructor := privateNamesAllowed && !mods.isStatic && m == MethodDefinitionTypeMethod && methodName == "constructor"
+
 	var formalParameters *FormalParameters
+	var paramMetas []*tsParamMeta
+	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
-		formalParameters = p.formalParameters()
+		formalParameters, paramMetas, thisType = p.formalParametersTS(isConstructor)
 	})
 	p.validateFormalParameters(formalParameters)
 	p.validateContextualIdentifiersInParams(formalParameters, methodInAsync, methodInGenerator)
 	p.tokenizer.MustMatch(TRightParen)
+
+	var returnType tsTypeNode
+	if p.allowTypes && p.tokenizer.Match(TColon) {
+		if isConstructor {
+			panic(p.earlyError("type annotation cannot appear on a constructor declaration"))
+		}
+		returnType = p.parseTSReturnType()
+	}
+
+	// Bodyless class method signature (overload, `abstract`, or `declare`).
+	if p.allowTypes && privateNamesAllowed && p.tokenizer.CurrentToken.Type != TLeftBrace {
+		p.automaticSemicolonInsertion()
+		kind := tsMemberMethod
+		if m == MethodDefinitionTypeGet {
+			kind = tsMemberGetter
+		} else if m == MethodDefinitionTypeSet {
+			kind = tsMemberSetter
+		}
+		sig := &tsFunctionSignature{
+			Name:        methodName,
+			TypeParams:  typeParams,
+			ThisType:    thisType,
+			Params:      paramMetas,
+			ReturnType:  returnType,
+			IsAsync:     methodInAsync,
+			IsGenerator: methodInGenerator,
+			Span:        tsSpan{Start: elemStart, End: p.tokenizer.PreviousToken.EndIndex},
+		}
+		return nil, &tsErasedClassMember{
+			Kind:          kind,
+			Name:          methodName,
+			Accessibility: mods.accessibility,
+			IsStatic:      mods.isStatic,
+			IsReadonly:    mods.isReadonly,
+			IsOverride:    mods.isOverride,
+			IsAbstract:    mods.isAbstract,
+			IsDeclare:     mods.isDeclare,
+			Optional:      optional,
+			Signature:     sig,
+			Span:          sig.Span,
+		}, optional
+	}
+
+	if mods.isAbstract || mods.isDeclare {
+		panic(p.earlyError("abstract or declare method cannot have an implementation"))
+	}
+
 	p.tokenizer.MustMatch(TLeftBrace)
 	body := p.functionBody(methodFunctionType)
 	p.tokenizer.MustMatch(TRightBrace)
-	sourceText := p.SourceText[start:p.tokenizer.PreviousToken.EndIndex]
+	endIndex := p.tokenizer.PreviousToken.EndIndex
+	sourceText := p.SourceText[start:endIndex]
 	var funExpression *FunctionExpression
 	if m == MethodDefinitionTypeMethod || m == MethodDefinitionTypeGet || m == MethodDefinitionTypeSet {
 		funExpression = &FunctionExpression{
@@ -3061,7 +4317,7 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 			Body:             body,
 		}
 	}
-	return &MethodDefinition{
+	def := &MethodDefinition{
 		Type:                     m,
 		PropertyName:             propertyName,
 		FunctionExpression:       funExpression,
@@ -3069,6 +4325,17 @@ func (p *Parser) methodDefinition(methodType MethodDefinitionType, privateNamesA
 		AsyncFunctionExpression:  asyncExpression,
 		AsyncGeneratorExpression: asyncGenerator,
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(def, elemStart, endIndex)
+		p.typeInfo.Functions[def] = &tsFunctionMeta{
+			TypeParams: typeParams,
+			ThisType:   thisType,
+			Params:     paramMetas,
+			ReturnType: returnType,
+			Span:       tsSpan{Start: elemStart, End: endIndex},
+		}
+	}
+	return def, nil, optional
 }
 
 func (p *Parser) propertyDefinition() PropertyDefinition {
@@ -3092,6 +4359,7 @@ func (p *Parser) propertyDefinition() PropertyDefinition {
 			}
 		}
 	}
+	propStart := p.tokenizer.CurrentStartIndex()
 	propertyName, ok := p.propertyName()
 	if !ok {
 		panic(p.parseFailure("object literal requires a property definition"))
@@ -3099,10 +4367,12 @@ func (p *Parser) propertyDefinition() PropertyDefinition {
 
 	if p.tokenizer.Match(TColon) {
 		value := p.expression(accept)
-		return &PropertyDefinitionNameAndExpression{
+		prop := &PropertyDefinitionNameAndExpression{
 			Name:       propertyName,
 			Expression: value,
 		}
+		p.recordSpan(prop, propStart)
+		return prop
 	} else {
 		identifier, ok := propertyName.(*PropertyNameLiteralIdentifier)
 		if !ok {
@@ -3116,12 +4386,14 @@ func (p *Parser) propertyDefinition() PropertyDefinition {
 		if p.tokenizer.Match(TEquals) {
 			initializer = p.expression(accept)
 		}
-		return &PropertyDefinitionIdentifierReference{
+		prop := &PropertyDefinitionIdentifierReference{
 			IdentifierReference: &IdentifierReference{
 				Identifier: identifier.Identifier,
 			},
 			Initializer: initializer,
 		}
+		p.recordSpan(prop, propStart)
+		return prop
 	}
 }
 
@@ -3210,12 +4482,16 @@ func (p *Parser) blockStatement() *BlockStatement {
 
 func (p *Parser) block() *Block {
 	p.tokenizer.MustMatch(TLeftBrace)
+	decls := p.pushTSScope()
+	defer p.popTSScope()
 	list := p.statementList()
 	p.tokenizer.MustMatch(TRightBrace)
 
-	return &Block{
+	block := &Block{
 		StatementList: list,
 	}
+	p.bindTSScope(block, decls)
+	return block
 }
 
 func parserRecoverOk[T any](p *Parser, f func() T) (r T, ok bool) {

@@ -9,6 +9,7 @@ type ScriptRecord struct {
 	Realm          *Realm
 	ECMAScriptCode *Script
 	Static         ScriptStaticSemantics
+	TypeInfo       *tsTypeInfo
 	LoadedModules  map[string]ModuleRecord
 	HostDefined    *HostDefined
 }
@@ -27,26 +28,32 @@ func (s *ScriptRecord) ToReferrer() ImportedModuleReferrer {
 func ParseScript(sourceText string, realm *Realm, hostDefined *HostDefined) *ScriptRecord {
 	fileName := "file.js"
 	baseDir := ""
+	syntax := SyntaxJS
 	if hostDefined != nil {
 		if hostDefined.FileName != "" {
 			fileName = hostDefined.FileName
 		}
 		baseDir = hostDefined.BaseDir
+		syntax = hostDefined.Syntax
 	}
 	return parseScript(sourceText, realm, hostDefined, ParserContext{
-		FileName: fileName,
-		BaseDir:  baseDir,
+		FileName:    fileName,
+		BaseDir:     baseDir,
+		Syntax:      syntax,
+		RetainTypes: syntax == SyntaxTS,
 	})
 }
 
 func parseScript(sourceText string, realm *Realm, hostDefined *HostDefined, context ParserContext) *ScriptRecord {
-	script := NewParser(sourceText, context).Parse()
+	parser := NewParser(sourceText, context)
+	script := parser.Parse()
 
 	s := &ScriptRecord{
 		Realm:          realm,
 		HostDefined:    hostDefined,
 		ECMAScriptCode: script,
 		Static:         (StaticSemantics{}).AnalyzeScript(script),
+		TypeInfo:       parser.typeInfo,
 		LoadedModules:  make(map[string]ModuleRecord),
 	}
 

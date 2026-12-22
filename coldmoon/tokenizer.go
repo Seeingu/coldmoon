@@ -29,6 +29,7 @@ type cachedState struct {
 	previousToken Token
 	currentToken  Token
 	nextToken     Token
+	isTemplate    bool
 }
 type Tokenizer struct {
 	SourceText    []rune
@@ -108,6 +109,7 @@ func (t *Tokenizer) store() {
 		previousToken: t.PreviousToken,
 		currentToken:  t.CurrentToken,
 		nextToken:     t.NextToken,
+		isTemplate:    t.isTemplate,
 	})
 }
 
@@ -125,6 +127,7 @@ func (t *Tokenizer) restore() {
 	t.PreviousToken = cachedState.previousToken
 	t.CurrentToken = cachedState.currentToken
 	t.NextToken = cachedState.nextToken
+	t.isTemplate = cachedState.isTemplate
 }
 
 func (t *Tokenizer) newToken(tokenType TokenType, value string) Token {
@@ -881,6 +884,57 @@ func (t *Tokenizer) ReinterpretCurrentSlashAsRegularExpression() {
 	// scans, so publish the rescanned literal before rebuilding lookahead.
 	t.NextToken = regularExpression
 	t.NextToken = t.peek()
+}
+
+// ReinterpretCurrentRegExpAsSlash rescans a regular expression literal as a
+// division operator when the parser is in an infix expression position (for
+// example, after a TypeScript postfix non-null assertion such as `a! / b / c`).
+func (t *Tokenizer) ReinterpretCurrentRegExpAsSlash() {
+	if t.CurrentToken.Type != TRegularExpression {
+		panic("slash rescan requires a regular expression token")
+	}
+	start := t.CurrentToken.StartIndex
+	t.Index = start
+	t.line = t.CurrentToken.Line
+	t.step() // consume '/'
+	var slash Token
+	if t.match('=') {
+		slash = t.newTokenAt(start, TDivideEquals, "/=")
+	} else {
+		slash = t.newTokenAt(start, TSlash, "/")
+	}
+	t.CurrentToken = slash
+	t.NextToken = slash
+	t.NextToken = t.peek()
+}
+
+// RescanGreaterToken splits a compound '>' operator token (>>, >>>, >=, >>=,
+// >>>=) into a single '>' token so nested TypeScript generic argument/parameter
+// lists like `Map<string, Array<number>>` parse cleanly without changing the
+// expression lexer.
+func (t *Tokenizer) RescanGreaterToken() bool {
+	switch t.CurrentToken.Type {
+	case TGreaterThan:
+		return true
+	case TRightShift, TUnsignedRightShift, TGreaterThanEquals, TRightShiftEquals, TUnsignedRightShiftEquals:
+		start := t.CurrentToken.StartIndex
+		line := t.CurrentToken.Line
+		t.Index = start + 1
+		t.line = line
+		gt := Token{
+			Type:       TGreaterThan,
+			Value:      ">",
+			Line:       line,
+			StartIndex: start,
+			EndIndex:   start + 1,
+		}
+		t.CurrentToken = gt
+		t.NextToken = gt
+		t.NextToken = t.peek()
+		return true
+	default:
+		return false
+	}
 }
 
 func (t *Tokenizer) regularExpression() Token {
