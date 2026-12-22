@@ -1,0 +1,567 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"regexp"
+	"strings"
+
+	"github.com/Seeingu/coldmoon/coldmoon"
+	"github.com/Seeingu/coldmoon/runtime"
+)
+
+const jsonSchemaVersion = "1"
+
+const (
+	diagCodeUsage              = "ERR_USAGE"
+	diagCodeIO                 = "ERR_IO"
+	diagCodeSyntax             = "ERR_SYNTAX"
+	diagCodeType               = "ERR_TYPE"
+	diagCodeLink               = "ERR_LINK"
+	diagCodeRuntime            = "ERR_RUNTIME"
+	diagCodeUnhandledRejection = "ERR_UNHANDLED_REJECTION"
+)
+
+// ioError preserves the source name alongside an underlying read failure so
+// text mode keeps its historical formatting while JSON mode emits a structured
+// ERR_IO diagnostic.
+type ioError struct {
+	source string
+	err    error
+}
+
+func (e *ioError) Error() string {
+	return fmt.Sprintf("%s: IOError: %v", e.source, e.err)
+}
+
+func (e *ioError) Unwrap() error { return e.err }
+
+type jsonEnvelope struct {
+	SchemaVersion string           `json:"schemaVersion"`
+	OK            bool             `json:"ok"`
+	Mode          string           `json:"mode"`
+	ExitCode      int              `json:"exitCode"`
+	Version       string           `json:"version,omitempty"`
+	Source        *jsonSourceInfo  `json:"source,omitempty"`
+	Result        *jsonResultValue `json:"result,omitempty"`
+	Stdout        *string          `json:"stdout,omitempty"`
+	Stderr        *string          `json:"stderr,omitempty"`
+	Diagnostics   []jsonDiagnostic `json:"diagnostics,omitempty"`
+}
+
+type jsonSourceInfo struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Syntax string `json:"syntax"`
+}
+
+type jsonResultValue struct {
+	Type      string          `json:"type"`
+	Formatted string          `json:"formatted"`
+	Value     json.RawMessage `json:"value,omitempty"`
+}
+
+type jsonDiagnostic struct {
+	Category   string    `json:"category"`
+	Code       string    `json:"code"`
+	ErrorName  string    `json:"errorName,omitempty"`
+	Message    string    `json:"message"`
+	Source     string    `json:"source,omitempty"`
+	Span       *jsonSpan `json:"span,omitempty"`
+	SourceLine string    `json:"sourceLine,omitempty"`
+	Incomplete bool      `json:"incomplete,omitempty"`
+	Hint       string    `json:"hint,omitempty"`
+}
+
+type jsonSpan struct {
+	StartLine   int `json:"startLine"`
+	StartColumn int `json:"startColumn"`
+	EndLine     int `json:"endLine"`
+	EndColumn   int `json:"endColumn"`
+	StartOffset int `json:"startOffset"`
+	EndOffset   int `json:"endOffset"`
+}
+
+type describeDocument struct {
+	SchemaVersion string              `json:"schemaVersion"`
+	Name          string              `json:"name"`
+	Version       string              `json:"version"`
+	Usage         []string            `json:"usage"`
+	Options       []describeOption    `json:"options"`
+	ExitCodes     []describeExitCode  `json:"exitCodes"`
+	Language      describeLanguage    `json:"language"`
+	HostGlobals   []describeGlobal    `json:"hostGlobals"`
+	Diagnostics   describeDiagnostics `json:"diagnostics"`
+	AgentTips     []string            `json:"agentTips"`
+}
+
+type describeOption struct {
+	Short       string   `json:"short,omitempty"`
+	Long        string   `json:"long,omitempty"`
+	Arg         string   `json:"arg,omitempty"`
+	Values      []string `json:"values,omitempty"`
+	Description string   `json:"description"`
+	Conflicts   []string `json:"conflicts,omitempty"`
+}
+
+type describeExitCode struct {
+	Code    int    `json:"code"`
+	Meaning string `json:"meaning"`
+}
+
+type describeLanguage struct {
+	JSProfile          string              `json:"jsProfile"`
+	TSProfile          string              `json:"tsProfile"`
+	AutoTSExtensions   []string            `json:"autoTSExtensions"`
+	ReservedKeywords   []string            `json:"reservedKeywords"`
+	ContextualKeywords []string            `json:"contextualKeywords"`
+	RemovedFeatures    []string            `json:"removedFeatures"`
+	Divergences        []string            `json:"divergences"`
+	TSExcluded         []string            `json:"tsExcluded"`
+	Replacements       []describePreferred `json:"replacements"`
+}
+
+type describePreferred struct {
+	Avoid string `json:"avoid"`
+	Use   string `json:"use"`
+}
+
+type describeGlobal struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type describeDiagnostics struct {
+	Categories []string `json:"categories"`
+	Codes      []string `json:"codes"`
+}
+
+var (
+	reRemovedVar      = regexp.MustCompile(`\bvar\b`)
+	reRemovedDelete   = regexp.MustCompile(`\bdelete\b`)
+	reRemovedIn       = regexp.MustCompile(`\bin\b`)
+	reRemovedDo       = regexp.MustCompile(`\bdo\b`)
+	reRemovedWith     = regexp.MustCompile(`\bwith\b`)
+	reRemovedVoid     = regexp.MustCompile(`\bvoid\b`)
+	reRemovedDebugger = regexp.MustCompile(`\bdebugger\b`)
+	reTSAnnotation    = regexp.MustCompile(`\b(?:interface|type)\s+[A-Za-z_$]|\b(?:const\s+)?enum\s+[A-Za-z_$]|:\s*(?:string|number|boolean|unknown|never|void|any|bigint|symbol)\b|\bsatisfies\b|\bas\s+const\b`)
+)
+
+func writeJSON(writer io.Writer, payload any) {
+	encoder := json.NewEncoder(writer)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(payload)
+}
+
+func makeJSONSourceInfo(source coldmoon.Source) *jsonSourceInfo {
+	kind := "script"
+	if source.Kind == coldmoon.SourceModule {
+		kind = "module"
+	}
+	syntax := "js"
+	if source.Syntax == coldmoon.SyntaxTS {
+		syntax = "ts"
+	}
+	return &jsonSourceInfo{
+		Name:   source.Name,
+		Kind:   kind,
+		Syntax: syntax,
+	}
+}
+
+func makeJSONResultValue(value coldmoon.Value) *jsonResultValue {
+	if value == nil || value == coldmoon.UndefinedValue {
+		return &jsonResultValue{
+			Type:      "undefined",
+			Formatted: "undefined",
+		}
+	}
+	if value == coldmoon.NullValue {
+		return &jsonResultValue{
+			Type:      "null",
+			Formatted: "null",
+			Value:     json.RawMessage("null"),
+		}
+	}
+	switch v := value.(type) {
+	case *coldmoon.BooleanValue:
+		raw := json.RawMessage("false")
+		if v.Data {
+			raw = json.RawMessage("true")
+		}
+		return &jsonResultValue{
+			Type:      "boolean",
+			Formatted: v.String(),
+			Value:     raw,
+		}
+	case *coldmoon.NumberValue:
+		f := float64(v.Data)
+		res := &jsonResultValue{
+			Type:      "number",
+			Formatted: runtime.FormatValue(value),
+		}
+		if !math.IsNaN(f) && !math.IsInf(f, 0) {
+			if f == 0 {
+				f = 0
+			}
+			if raw, err := json.Marshal(f); err == nil {
+				res.Value = raw
+			}
+		}
+		return res
+	case *coldmoon.StringValue:
+		raw, _ := json.Marshal(v.Data)
+		return &jsonResultValue{
+			Type:      "string",
+			Formatted: v.Data,
+			Value:     raw,
+		}
+	default:
+		return &jsonResultValue{
+			Type:      value.TypeString(),
+			Formatted: runtime.FormatValue(value),
+		}
+	}
+}
+
+func invocationMode(options commandOptions) string {
+	switch {
+	case options.check:
+		return "check"
+	case options.hasPrint:
+		return "print"
+	case options.hasEval:
+		return "eval"
+	default:
+		return "run"
+	}
+}
+
+func renderJSONUsageError(writer io.Writer, message string) int {
+	writeJSON(writer, jsonEnvelope{
+		SchemaVersion: jsonSchemaVersion,
+		OK:            false,
+		Mode:          "usage",
+		ExitCode:      2,
+		Diagnostics: []jsonDiagnostic{
+			{
+				Category:  "usage",
+				Code:      diagCodeUsage,
+				ErrorName: "UsageError",
+				Message:   message,
+				Hint:      "Run 'coldmoon --describe' or 'coldmoon --help' to inspect valid options.",
+			},
+		},
+	})
+	return 2
+}
+
+func ioJSONDiagnostic(err error) jsonDiagnostic {
+	var ioErr *ioError
+	if errors.As(err, &ioErr) {
+		hint := "Check that the file path exists and is readable."
+		if ioErr.source == "<stdin>" {
+			hint = "Verify that stdin is readable and not closed prematurely."
+		}
+		return jsonDiagnostic{
+			Category:  "io",
+			Code:      diagCodeIO,
+			ErrorName: "IOError",
+			Message:   ioErr.err.Error(),
+			Source:    ioErr.source,
+			Hint:      hint,
+		}
+	}
+	return jsonDiagnostic{
+		Category:  "io",
+		Code:      diagCodeIO,
+		ErrorName: "IOError",
+		Message:   err.Error(),
+		Hint:      "Check that the input source exists and is readable.",
+	}
+}
+
+func fromColdmoonError(err error, source coldmoon.Source) jsonDiagnostic {
+	var diagnostic *coldmoon.Diagnostic
+	if errors.As(err, &diagnostic) {
+		return fromColdmoonDiagnostic(diagnostic, source.Syntax)
+	}
+	return jsonDiagnostic{
+		Category:  "runtime",
+		Code:      diagCodeRuntime,
+		ErrorName: "Error",
+		Message:   err.Error(),
+		Source:    source.Name,
+	}
+}
+
+func fromColdmoonDiagnostic(d *coldmoon.Diagnostic, syntax coldmoon.SyntaxMode) jsonDiagnostic {
+	category := string(d.Category)
+	if category == "" {
+		category = string(coldmoon.DiagnosticRuntime)
+	}
+	code := diagnosticCodeForCategory(d.Category)
+	out := jsonDiagnostic{
+		Category:   category,
+		Code:       code,
+		ErrorName:  d.ErrorName,
+		Message:    d.Message,
+		Source:     d.SourceName,
+		SourceLine: d.SourceLine,
+		Incomplete: d.Incomplete,
+	}
+	if d.Span != nil {
+		out.Span = &jsonSpan{
+			StartLine:   d.Span.Start.Line,
+			StartColumn: d.Span.Start.Column,
+			EndLine:     d.Span.End.Line,
+			EndColumn:   d.Span.End.Column,
+			StartOffset: d.Span.Start.Offset,
+			EndOffset:   d.Span.End.Offset,
+		}
+	}
+	out.Hint = diagnosticHint(out, syntax)
+	return out
+}
+
+func fromUnhandledRejections(sourceName string, rejections []unhandledRejection) []jsonDiagnostic {
+	out := make([]jsonDiagnostic, 0, len(rejections))
+	for _, rej := range rejections {
+		diag := jsonDiagnostic{
+			Category:  "unhandled_rejection",
+			Code:      diagCodeUnhandledRejection,
+			ErrorName: rej.ErrorName,
+			Message:   rej.Message,
+			Source:    sourceName,
+		}
+		diag.Hint = "Attach a .catch(...) handler or await the promise inside a try/catch block."
+		out = append(out, diag)
+	}
+	return out
+}
+
+func diagnosticCodeForCategory(category coldmoon.DiagnosticCategory) string {
+	switch category {
+	case coldmoon.DiagnosticSyntax:
+		return diagCodeSyntax
+	case coldmoon.DiagnosticType:
+		return diagCodeType
+	case coldmoon.DiagnosticLink:
+		return diagCodeLink
+	default:
+		return diagCodeRuntime
+	}
+}
+
+func diagnosticHint(d jsonDiagnostic, syntax coldmoon.SyntaxMode) string {
+	msg := d.Message
+	msgLower := strings.ToLower(msg)
+	line := d.SourceLine
+
+	switch d.Category {
+	case string(coldmoon.DiagnosticSyntax):
+		switch {
+		case strings.Contains(msg, "'=='") || strings.Contains(msgLower, "loose equality"):
+			return "Coldmoon disables loose equality; replace '==' with '==='."
+		case strings.Contains(msg, "'!='") || strings.Contains(msgLower, "loose inequality"):
+			return "Coldmoon disables loose inequality; replace '!=' with '!=='."
+		case strings.Contains(msg, "runtime 'namespace'"):
+			return "Runtime namespace blocks are excluded; use ES module import/export instead."
+		case strings.Contains(msg, "import = require") || strings.Contains(msg, "export =") || strings.Contains(msg, "export as namespace"):
+			return "CommonJS import/export syntax is excluded; use ES module import/export instead."
+		case strings.Contains(msgLower, "parameter propert"):
+			return "Constructor parameter properties are excluded; declare class fields explicitly."
+		case strings.Contains(msgLower, "prefix") && strings.Contains(msgLower, "cast"):
+			return "Legacy prefix casts (<Type>expr) are excluded; use 'expr as Type' instead."
+		case syntax == coldmoon.SyntaxJS && reTSAnnotation.MatchString(line):
+			return "Pass --ts or use a .ts/.mts file extension to enable TypeScript mode."
+		case reRemovedVar.MatchString(line):
+			return "Coldmoon removes 'var'; use block-scoped 'let' or 'const' instead."
+		case reRemovedDelete.MatchString(line):
+			return "Coldmoon removes unary 'delete'; use Reflect.deleteProperty(obj, key) instead."
+		case reRemovedIn.MatchString(line):
+			return "Coldmoon removes 'in' and 'for...in'; use Reflect.has(obj, key), Object.hasOwn(obj, key), or for...of with Object.keys()/entries()."
+		case reRemovedDo.MatchString(line):
+			return "Coldmoon removes 'do...while'; use 'while' or 'for'."
+		case reRemovedWith.MatchString(line):
+			return "Coldmoon removes 'with'; reference properties explicitly."
+		case reRemovedVoid.MatchString(line):
+			return "Coldmoon removes unary 'void'; use 'undefined' directly."
+		case reRemovedDebugger.MatchString(line):
+			return "Coldmoon removes 'debugger'; remove the statement."
+		}
+	case string(coldmoon.DiagnosticType):
+		if strings.Contains(msgLower, "type-only") || strings.Contains(msgLower, "verbatim") || strings.Contains(msgLower, "import type") {
+			return "Use 'import type', 'export type', or inline 'type' modifiers for type-only bindings (verbatimModuleSyntax is always enabled)."
+		}
+		return "Run 'coldmoon --check --json <file>' to inspect all static type diagnostics before execution."
+	case string(coldmoon.DiagnosticLink):
+		return "Use explicit ESM file extensions (.ts, .mts, .js, .mjs) and verify exported binding names."
+	case string(coldmoon.DiagnosticRuntime):
+		if d.ErrorName == "ReferenceError" {
+			for _, unavailable := range []string{"require", "module", "exports", "fetch", "Buffer", "setInterval", "eval", "arguments"} {
+				if strings.Contains(msg, unavailable) {
+					switch unavailable {
+					case "eval":
+						return "Coldmoon removes 'eval'; avoid dynamic string evaluation."
+					case "arguments":
+						return "Coldmoon removes the magic 'arguments' object; use rest parameters (...args)."
+					case "require", "module", "exports":
+						return "CommonJS globals are not provided; use ES module import/export."
+					default:
+						return fmt.Sprintf("'%s' is not provided by Coldmoon's terminal host; run 'coldmoon --describe' to see available hostGlobals.", unavailable)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func buildDescribeDocument(version string) describeDocument {
+	return describeDocument{
+		SchemaVersion: jsonSchemaVersion,
+		Name:          "coldmoon",
+		Version:       version,
+		Usage: []string{
+			"coldmoon [options] [file|-] [arguments...]",
+			"coldmoon -e <code> [arguments...]",
+			"coldmoon -p <code> [arguments...]",
+		},
+		Options: []describeOption{
+			{
+				Short:       "-e",
+				Long:        "--eval",
+				Arg:         "<code>",
+				Description: "Evaluate source text as script (or module with --input-type module).",
+				Conflicts:   []string{"-p/--print"},
+			},
+			{
+				Short:       "-p",
+				Long:        "--print",
+				Arg:         "<code>",
+				Description: "Evaluate source text and print its result.",
+				Conflicts:   []string{"-e/--eval", "--check", "--input-type module"},
+			},
+			{
+				Short:       "-i",
+				Long:        "--interactive",
+				Description: "Enter the REPL after successful initial input.",
+				Conflicts:   []string{"--check", "--json", "-"},
+			},
+			{
+				Long:        "--check",
+				Description: "Parse (and type-check TypeScript) without executing user code.",
+				Conflicts:   []string{"-p/--print", "-i/--interactive"},
+			},
+			{
+				Long:        "--input-type",
+				Arg:         "<type>",
+				Values:      []string{"script", "module"},
+				Description: "Treat batch input as script or module.",
+			},
+			{
+				Long:        "--ts",
+				Description: "Enable zero-config strict TypeScript mode for inline, stdin, or REPL input.",
+			},
+			{
+				Long:        "--json",
+				Description: "Emit a single structured JSON envelope to stdout (schemaVersion \"1\").",
+				Conflicts:   []string{"-i/--interactive"},
+			},
+			{
+				Long:        "--describe",
+				Description: "Emit machine-readable CLI and language-profile metadata as JSON.",
+			},
+			{
+				Short:       "-h",
+				Long:        "--help",
+				Description: "Show human-readable usage text.",
+			},
+			{
+				Short:       "-v",
+				Long:        "--version",
+				Description: "Show version information (structured when combined with --json).",
+			},
+			{
+				Long:        "--",
+				Description: "End option parsing; remaining tokens are passed as file/program arguments.",
+			},
+		},
+		ExitCodes: []describeExitCode{
+			{Code: 0, Meaning: "success, --help, --version, or --describe"},
+			{Code: 1, Meaning: "syntax, type, I/O, module link, runtime, or unhandled promise rejection failure"},
+			{Code: 2, Meaning: "invalid CLI arguments or incompatible option combination"},
+		},
+		Language: describeLanguage{
+			JSProfile:        "modernized strict ECMAScript subset (no sloppy mode, no new JS syntax)",
+			TSProfile:        "zero-config strict TypeScript (no tsconfig.json, verbatimModuleSyntax always on)",
+			AutoTSExtensions: []string{".ts", ".mts"},
+			ReservedKeywords: coldmoon.ReservedKeywords(),
+			ContextualKeywords: []string{
+				"async", "static", "from", "as", "of", "extends", "catch", "finally", "await", "yield",
+			},
+			RemovedFeatures: []string{
+				"var", "with", "void", "debugger", "do", "delete", "in", "for...in",
+				"==", "!=", "eval", "arguments", "sloppy mode",
+				"Function.prototype.caller", "Function.prototype.arguments",
+				"legacy octal escapes", "Annex B __defineGetter__/__defineSetter__/__lookupGetter__/__lookupSetter__",
+				"object literal __proto__ mutation",
+			},
+			Divergences: []string{
+				"typeof null === \"null\"",
+				"global undefined, NaN, and Infinity are non-writable and non-configurable",
+				"strict equality only (=== and !==); == and != are parse errors",
+				"relative imports in files resolve from the file directory; inline/stdin modules resolve from cwd",
+				"TypeScript .js/.mjs import specifiers fall back to sibling .ts/.mts when the .js/.mjs file is absent",
+			},
+			TSExcluded: []string{
+				"tsconfig.json",
+				"runtime namespace blocks",
+				"CommonJS import = require(...) and export =",
+				"legacy prefix casts <Type>expr",
+				"constructor parameter properties",
+			},
+			Replacements: []describePreferred{
+				{Avoid: "var", Use: "let / const"},
+				{Avoid: "== / !=", Use: "=== / !=="},
+				{Avoid: "delete obj.k", Use: "Reflect.deleteProperty(obj, k)"},
+				{Avoid: "k in obj", Use: "Reflect.has(obj, k) or Object.hasOwn(obj, k)"},
+				{Avoid: "for (k in obj)", Use: "for (const k of Object.keys(obj))"},
+				{Avoid: "do { ... } while (cond)", Use: "while / for"},
+				{Avoid: "arguments", Use: "...args"},
+				{Avoid: "<Type>expr", Use: "expr as Type"},
+			},
+		},
+		HostGlobals: []describeGlobal{
+			{Name: "console", Description: "Stateful WHATWG-style console (log, info, debug, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, time, timeLog, timeEnd, clear, trace, dir, dirxml, table)."},
+			{Name: "process.argv", Description: "Mutable JavaScript Array of invocation arguments. No other Node.js process API is exposed."},
+			{Name: "setTimeout", Description: "Schedule a callback on the Agent scheduler (clamped to [0, 2^31-1] ms)."},
+			{Name: "clearTimeout", Description: "Cancel a pending timer by id."},
+			{Name: "assert", Description: "Non-standard helper that throws an Error when the condition is falsy."},
+			{Name: "assertEqual", Description: "Non-standard helper that throws an Error when two values are not strictly equal (===)."},
+			{Name: "print", Description: "Non-standard helper that writes formatted values to stdout."},
+		},
+		Diagnostics: describeDiagnostics{
+			Categories: []string{"usage", "io", "syntax", "type", "link", "runtime", "unhandled_rejection"},
+			Codes: []string{
+				diagCodeUsage,
+				diagCodeIO,
+				diagCodeSyntax,
+				diagCodeType,
+				diagCodeLink,
+				diagCodeRuntime,
+				diagCodeUnhandledRejection,
+			},
+		},
+		AgentTips: []string{
+			"Use --json for machine-readable output: CLI stderr stays empty and program stdout/stderr are captured inside the envelope.",
+			"Use --check --json to collect all TypeScript static type diagnostics in one pass without executing user code.",
+			"Always place --json before the script path or -e/-p operand; tokens after the entry operand are forwarded to process.argv.",
+			"Use explicit file extensions (.ts, .mts, .js, .mjs) in module imports.",
+		},
+	}
+}

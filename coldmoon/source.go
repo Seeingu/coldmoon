@@ -116,26 +116,36 @@ func (d *Diagnostic) Unwrap() error {
 // CheckSource parses source and, for TypeScript sources, runs Coldmoon's
 // built-in static type checker without executing user code. For JavaScript
 // sources, it parses only the entry point without loading module dependencies.
-func CheckSource(source Source, realm *Realm) (err error) {
+// It returns the first diagnostic when checking fails.
+func CheckSource(source Source, realm *Realm) error {
+	diags := CheckSourceDiagnostics(source, realm)
+	if len(diags) == 0 {
+		return nil
+	}
+	return diags[0]
+}
+
+// CheckSourceDiagnostics parses source and, for TypeScript sources, runs
+// Coldmoon's built-in static type checker without executing user code,
+// returning all collected diagnostics. Syntax failures return a single
+// diagnostic; internal invariant panics continue to surface unchanged.
+func CheckSourceDiagnostics(source Source, realm *Realm) (diagnostics []*Diagnostic) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			failure, ok := recovered.(*parseFailure)
 			if !ok {
 				panic(recovered)
 			}
-			err = syntaxDiagnostic(source, failure)
+			diagnostics = []*Diagnostic{syntaxDiagnostic(source, failure)}
 		}
 	}()
 	script, module := parseSource(source, realm)
 	if source.Syntax == SyntaxTS {
 		if script != nil {
-			if diag, _ := checkTypeScriptScript(source, script, realm); diag != nil {
-				return diag
-			}
+			diags, _ := checkTypeScriptScriptAll(source, script, realm)
+			return diags
 		} else if module != nil {
-			if diag := checkTypeScriptModule(source, module, realm); diag != nil {
-				return diag
-			}
+			return checkTypeScriptModuleAll(source, module, realm)
 		}
 	}
 	return nil

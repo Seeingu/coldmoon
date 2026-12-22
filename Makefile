@@ -20,4 +20,6 @@ fmt: coldmoon tests
 cli-smoke: build
 	$(BINARY) --version
 	$(BINARY) --help
+	$(BINARY) --describe >/dev/null
 	$(BINARY) -e 'console.log("coldmoon cli smoke")'
+	$(BINARY) --json --ts -p 'const n: number = 42; n'

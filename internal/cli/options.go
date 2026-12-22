@@ -18,6 +18,8 @@ type commandOptions struct {
 	typescript  bool
 	check       bool
 	interactive bool
+	jsonOutput  bool
+	describe    bool
 	showHelp    bool
 	showVersion bool
 }
@@ -43,9 +45,15 @@ func parseOptions(args []string) (commandOptions, error) {
 		case "-h", "--help":
 			options.showHelp = true
 			return options, nil
+		case "--describe":
+			options.describe = true
+			return options, nil
 		case "-v", "--version":
 			options.showVersion = true
+			options.jsonOutput = options.jsonOutput || wantsJSONOutput(args[index+1:])
 			return options, nil
+		case "--json":
+			options.jsonOutput = true
 		case "-":
 			if options.hasEval || options.hasPrint {
 				return commandOptions{}, &usageError{message: "only one input source may be specified"}
@@ -149,5 +157,42 @@ func validateOptions(options commandOptions) error {
 	if options.stdin && options.interactive {
 		return &usageError{message: "explicit stdin '-' and -i/--interactive cannot be combined"}
 	}
+	if options.jsonOutput && options.interactive {
+		return &usageError{message: "--json and -i/--interactive cannot be combined"}
+	}
 	return nil
+}
+
+// wantsJSONOutput checks whether --json appears in the CLI option prefix
+// before any positional operand, '-', or '--' terminator, using the same
+// value-taking option rules as parseOptions. This allows usage errors (e.g.,
+// `coldmoon --bad --json`) and `--version --json` to emit JSON without ever
+// hijacking a script's own `--json` argument.
+func wantsJSONOutput(args []string) bool {
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--" || argument == "-" {
+			return false
+		}
+		if argument == "--json" {
+			return true
+		}
+		if strings.HasPrefix(argument, "--input-type=") {
+			continue
+		}
+		switch argument {
+		case "-e", "--eval", "-p", "--print", "--input-type":
+			if index+1 >= len(args) {
+				return false
+			}
+			index++
+		case "-h", "--help", "-v", "--version", "--describe", "--check", "--ts", "-i", "--interactive":
+			continue
+		default:
+			if argument == "" || argument[0] != '-' {
+				return false
+			}
+		}
+	}
+	return false
 }

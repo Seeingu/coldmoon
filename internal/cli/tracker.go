@@ -47,33 +47,61 @@ func (r *rejectionTracker) take() []*coldmoon.PromiseObject {
 	return pending
 }
 
+type unhandledRejection struct {
+	ErrorName string
+	Message   string
+	Formatted string
+}
+
+// takeRejections returns the pending unhandled rejections as structured values
+// and clears the tracker.
+func (r *rejectionTracker) takeRejections() []unhandledRejection {
+	pending := r.take()
+	if len(pending) == 0 {
+		return nil
+	}
+	out := make([]unhandledRejection, 0, len(pending))
+	for _, promise := range pending {
+		out = append(out, describeRejectionReason(promise.PromiseResult))
+	}
+	return out
+}
+
 // report prints each pending unhandled rejection to writer and reports whether
 // any were present.
 func (r *rejectionTracker) report(writer io.Writer, sourceName string) bool {
-	pending := r.take()
+	pending := r.takeRejections()
 	if len(pending) == 0 {
 		return false
 	}
-	for _, promise := range pending {
-		fmt.Fprintf(writer, "%s: Uncaught (in promise) %s\n", sourceName, formatRejectionReason(promise.PromiseResult))
+	for _, rejection := range pending {
+		fmt.Fprintf(writer, "%s: Uncaught (in promise) %s\n", sourceName, rejection.Formatted)
 	}
 	return true
 }
 
-// formatRejectionReason renders an Error object as "Name: message" like the
-// sync diagnostic renderer, falling back to the generic value formatting.
-func formatRejectionReason(reason coldmoon.Value) string {
+func describeRejectionReason(reason coldmoon.Value) unhandledRejection {
 	if object, ok := reason.GetObject(); ok {
 		if exception, ok := object.(*coldmoon.ErrorObject); ok {
 			name := exception.Name
 			if name == "" {
 				name = "Error"
 			}
-			if exception.Message == "" {
-				return name
+			formatted := name
+			if exception.Message != "" {
+				formatted = name + ": " + exception.Message
 			}
-			return name + ": " + exception.Message
+			return unhandledRejection{
+				ErrorName: name,
+				Message:   exception.Message,
+				Formatted: formatted,
+			}
 		}
 	}
-	return runtime.FormatValue(reason)
+	formatted := runtime.FormatValue(reason)
+	return unhandledRejection{
+		ErrorName: "Uncaught",
+		Message:   formatted,
+		Formatted: formatted,
+	}
 }

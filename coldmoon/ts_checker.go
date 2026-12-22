@@ -120,10 +120,19 @@ func (c *tsChecker) firstDiagnostic() *Diagnostic {
 }
 
 // checkTypeScriptScript runs Coldmoon's built-in static type checker on a
-// parsed TypeScript ScriptRecord. When commitEnv is non-nil (used by
-// EvaluateSource), the resulting top-level bindings can be committed into
-// realm.tsSession once runtime evaluation succeeds.
+// parsed TypeScript ScriptRecord and returns the first diagnostic along with
+// the resulting environment (committed to realm.tsSession after execution).
 func checkTypeScriptScript(source Source, script *ScriptRecord, realm *Realm) (*Diagnostic, *tsTypeEnv) {
+	diags, env := checkTypeScriptScriptAll(source, script, realm)
+	if len(diags) == 0 {
+		return nil, env
+	}
+	return diags[0], env
+}
+
+// checkTypeScriptScriptAll runs Coldmoon's built-in static type checker on a
+// parsed TypeScript ScriptRecord and returns all collected diagnostics.
+func checkTypeScriptScriptAll(source Source, script *ScriptRecord, realm *Realm) ([]*Diagnostic, *tsTypeEnv) {
 	if script == nil || script.ECMAScriptCode == nil {
 		return nil, nil
 	}
@@ -135,13 +144,23 @@ func checkTypeScriptScript(source Source, script *ScriptRecord, realm *Realm) (*
 	}
 	checker := newTSChecker(source, script.TypeInfo, realm)
 	checker.checkScopeStatementList(script.ECMAScriptCode, script.ECMAScriptCode.StatementList, env)
-	return checker.firstDiagnostic(), env
+	return checker.diagnostics, env
 }
 
 // checkTypeScriptModule runs Coldmoon's built-in static type checker on a
-// parsed TypeScript SourceTextModule, resolving imported modules when a host
-// ModuleLoader is configured on realm.
+// parsed TypeScript SourceTextModule and returns the first diagnostic.
 func checkTypeScriptModule(source Source, mod *SourceTextModule, realm *Realm) *Diagnostic {
+	diags := checkTypeScriptModuleAll(source, mod, realm)
+	if len(diags) == 0 {
+		return nil
+	}
+	return diags[0]
+}
+
+// checkTypeScriptModuleAll runs Coldmoon's built-in static type checker on a
+// parsed TypeScript SourceTextModule, resolving imported modules when a host
+// ModuleLoader is configured on realm, and returns all collected diagnostics.
+func checkTypeScriptModuleAll(source Source, mod *SourceTextModule, realm *Realm) []*Diagnostic {
 	if mod == nil || mod.ECMAScriptCode == nil {
 		return nil
 	}
@@ -149,7 +168,7 @@ func checkTypeScriptModule(source Source, mod *SourceTextModule, realm *Realm) *
 	env := newTSTypeEnv(newTSBuiltinEnv())
 	checker.currentExportMap = newTSModuleExports()
 	checker.checkModuleBody(mod.ECMAScriptCode, env)
-	return checker.firstDiagnostic()
+	return checker.diagnostics
 }
 
 // MARK: - Module Checking & Cross-Module Resolution

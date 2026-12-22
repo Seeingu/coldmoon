@@ -1011,3 +1011,76 @@ func TestEvaluateSourceReturnsModuleLoadingDiagnostic(t *testing.T) {
 		t.Fatal("scheduler did not drain after module loading failure")
 	}
 }
+
+func TestCheckSourceDiagnosticsCollectsMultipleTypeScriptErrors(t *testing.T) {
+	for _, kind := range []SourceKind{SourceScript, SourceModule} {
+		name := "script"
+		if kind == SourceModule {
+			name = "module"
+		}
+		t.Run(name, func(t *testing.T) {
+			diags := CheckSourceDiagnostics(Source{
+				Text:   "const a: number = \"x\";\nconst b: string = 1;\n",
+				Name:   "multi.ts",
+				Kind:   kind,
+				Syntax: SyntaxTS,
+			}, nil)
+			if len(diags) < 2 {
+				t.Fatalf("len(diags) = %d, want at least 2; diags = %#v", len(diags), diags)
+			}
+			for i, diag := range diags {
+				if diag.Category != DiagnosticType || diag.ErrorName != "TypeError" {
+					t.Fatalf("diags[%d] = %#v, want type TypeError", i, diag)
+				}
+			}
+			if diags[0].Span == nil || diags[1].Span == nil {
+				t.Fatalf("expected spans on both diagnostics: %#v", diags)
+			}
+			if diags[0].Span.Start.Line != 1 || diags[1].Span.Start.Line != 2 {
+				t.Fatalf("diagnostic lines = (%d, %d), want (1, 2)", diags[0].Span.Start.Line, diags[1].Span.Start.Line)
+			}
+		})
+	}
+}
+
+func TestCheckSourceDiagnosticsSyntaxAndPanicSemantics(t *testing.T) {
+	diags := CheckSourceDiagnostics(Source{
+		Text: "const value = };",
+		Name: "bad.js",
+		Kind: SourceScript,
+	}, nil)
+	if len(diags) != 1 || diags[0].Category != DiagnosticSyntax {
+		t.Fatalf("diags = %#v, want single syntax diagnostic", diags)
+	}
+
+	deferredPanic := false
+	func() {
+		defer func() {
+			deferredPanic = recover() != nil
+		}()
+		_ = CheckSourceDiagnostics(Source{Kind: SourceKind(255)}, nil)
+	}()
+	if !deferredPanic {
+		t.Fatal("CheckSourceDiagnostics recovered a non-parse programming panic")
+	}
+}
+
+func TestReservedKeywordsReturnsSortedUniqueTable(t *testing.T) {
+	keywords := ReservedKeywords()
+	if len(keywords) != 26 || len(keywords) != len(keywordsMap) {
+		t.Fatalf("len(ReservedKeywords()) = %d, want 26 matching keywordsMap (%d)", len(keywords), len(keywordsMap))
+	}
+	seen := make(map[string]bool, len(keywords))
+	for i, kw := range keywords {
+		if _, ok := keywordsMap[kw]; !ok {
+			t.Fatalf("keyword %q missing from keywordsMap", kw)
+		}
+		if seen[kw] {
+			t.Fatalf("duplicate keyword %q", kw)
+		}
+		seen[kw] = true
+		if i > 0 && keywords[i-1] >= kw {
+			t.Fatalf("keywords not strictly sorted at index %d: %q >= %q", i, keywords[i-1], kw)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package coldmoon
 
 import (
 	"math/big"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -778,6 +779,18 @@ var keywordsMap = map[string]TokenType{
 	"for":        TFor,
 	"switch":     TSwitch,
 	"case":       TCase,
+}
+
+// ReservedKeywords returns a sorted copy of Coldmoon's minimal reserved keyword
+// table. Callers such as CLI introspection can expose the authoritative list
+// without duplicating it.
+func ReservedKeywords() []string {
+	keywords := make([]string, 0, len(keywordsMap))
+	for keyword := range keywordsMap {
+		keywords = append(keywords, keyword)
+	}
+	sort.Strings(keywords)
+	return keywords
 }
 
 func (t *Tokenizer) keyword() (token Token, ok bool) {

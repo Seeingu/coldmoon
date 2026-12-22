@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,8 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
+      --json                    Emit structured JSON output to stdout
+      --describe                Emit machine-readable CLI and language metadata as JSON
   -h, --help                    Show this help
   -v, --version                 Show version information
       --                        End option parsing
@@ -54,41 +57,150 @@ func Run(invocation Invocation) int {
 	invocation = normalizeInvocation(invocation)
 	options, err := parseOptions(invocation.Argv[1:])
 	if err != nil {
+		if wantsJSONOutput(invocation.Argv[1:]) {
+			return renderJSONUsageError(invocation.Stdout, err.Error())
+		}
 		fmt.Fprintf(invocation.Stderr, "coldmoon: error: %s\n", err)
 		fmt.Fprintln(invocation.Stderr, "Try 'coldmoon --help' for more information.")
 		return 2
+	}
+	if options.describe {
+		writeJSON(invocation.Stdout, buildDescribeDocument(invocation.Version))
+		return 0
 	}
 	if options.showHelp {
 		fmt.Fprint(invocation.Stdout, helpText)
 		return 0
 	}
 	if options.showVersion {
+		if options.jsonOutput {
+			writeJSON(invocation.Stdout, jsonEnvelope{
+				SchemaVersion: jsonSchemaVersion,
+				OK:            true,
+				Mode:          "version",
+				ExitCode:      0,
+				Version:       invocation.Version,
+			})
+			return 0
+		}
 		fmt.Fprintf(invocation.Stdout, "coldmoon %s\n", invocation.Version)
 		return 0
 	}
 
 	prepared, err := prepareInput(invocation, options)
 	if err != nil {
+		if options.jsonOutput {
+			writeJSON(invocation.Stdout, jsonEnvelope{
+				SchemaVersion: jsonSchemaVersion,
+				OK:            false,
+				Mode:          invocationMode(options),
+				ExitCode:      1,
+				Diagnostics:   []jsonDiagnostic{ioJSONDiagnostic(err)},
+			})
+			return 1
+		}
 		renderError(invocation.Stderr, err)
 		return 1
 	}
 	if !prepared.hasSource {
 		if options.check {
-			return renderUsageError(invocation.Stderr, "--check requires a file, eval source, or non-TTY stdin")
+			msg := "--check requires a file, eval source, or non-TTY stdin"
+			if options.jsonOutput {
+				return renderJSONUsageError(invocation.Stdout, msg)
+			}
+			return renderUsageError(invocation.Stderr, msg)
+		}
+		if options.jsonOutput {
+			return renderJSONUsageError(invocation.Stdout, "--json requires a file, eval/print source, --version, --describe, or non-TTY stdin")
 		}
 		realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
 		return runREPL(invocation, realm, tracker, prepared.replSyntax)
 	}
 
-	realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
 	if options.check {
-		if err := coldmoon.CheckSource(prepared.source, realm); err != nil {
-			renderError(invocation.Stderr, err)
+		realmInvocation := invocation
+		if options.jsonOutput {
+			realmInvocation.Stdout = io.Discard
+			realmInvocation.Stderr = io.Discard
+		}
+		realm, _ := newTerminalRealm(realmInvocation, prepared.processArgv)
+		diags := coldmoon.CheckSourceDiagnostics(prepared.source, realm)
+		if options.jsonOutput {
+			jsonDiags := make([]jsonDiagnostic, 0, len(diags))
+			for _, d := range diags {
+				jsonDiags = append(jsonDiags, fromColdmoonDiagnostic(d, prepared.source.Syntax))
+			}
+			exitCode := 0
+			if len(jsonDiags) > 0 {
+				exitCode = 1
+			}
+			writeJSON(invocation.Stdout, jsonEnvelope{
+				SchemaVersion: jsonSchemaVersion,
+				OK:            len(jsonDiags) == 0,
+				Mode:          "check",
+				ExitCode:      exitCode,
+				Source:        makeJSONSourceInfo(prepared.source),
+				Diagnostics:   jsonDiags,
+			})
+			return exitCode
+		}
+		if len(diags) > 0 {
+			for _, d := range diags {
+				renderError(invocation.Stderr, d)
+			}
 			return 1
 		}
 		return 0
 	}
 
+	if options.jsonOutput {
+		var progStdout bytes.Buffer
+		var progStderr bytes.Buffer
+		realmInvocation := invocation
+		realmInvocation.Stdout = &progStdout
+		realmInvocation.Stderr = &progStderr
+		realm, tracker := newTerminalRealm(realmInvocation, prepared.processArgv)
+
+		var value coldmoon.Value
+		if prepared.moduleIdentity != "" {
+			value, err = coldmoon.EvaluateSourceWithModuleIdentity(prepared.source, prepared.moduleIdentity, realm)
+		} else {
+			value, err = coldmoon.EvaluateSource(prepared.source, realm)
+		}
+
+		var jsonDiags []jsonDiagnostic
+		if err != nil {
+			jsonDiags = append(jsonDiags, fromColdmoonError(err, prepared.source))
+		}
+		if rejections := tracker.takeRejections(); len(rejections) > 0 {
+			jsonDiags = append(jsonDiags, fromUnhandledRejections(prepared.source.Name, rejections)...)
+		}
+
+		stdoutStr := progStdout.String()
+		stderrStr := progStderr.String()
+		ok := len(jsonDiags) == 0
+		exitCode := 0
+		if !ok {
+			exitCode = 1
+		}
+		env := jsonEnvelope{
+			SchemaVersion: jsonSchemaVersion,
+			OK:            ok,
+			Mode:          invocationMode(options),
+			ExitCode:      exitCode,
+			Source:        makeJSONSourceInfo(prepared.source),
+			Stdout:        &stdoutStr,
+			Stderr:        &stderrStr,
+			Diagnostics:   jsonDiags,
+		}
+		if ok && options.hasPrint {
+			env.Result = makeJSONResultValue(value)
+		}
+		writeJSON(invocation.Stdout, env)
+		return exitCode
+	}
+
+	realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
 	var value coldmoon.Value
 	if prepared.moduleIdentity != "" {
 		value, err = coldmoon.EvaluateSourceWithModuleIdentity(prepared.source, prepared.moduleIdentity, realm)
@@ -149,7 +261,7 @@ func prepareInput(invocation Invocation, options commandOptions) (preparedInput,
 		path := absolutePath(invocation.Cwd, options.file)
 		text, err := os.ReadFile(path)
 		if err != nil {
-			return preparedInput{}, fmt.Errorf("%s: IOError: %w", path, err)
+			return preparedInput{}, &ioError{source: path, err: err}
 		}
 		fileSyntax := coldmoon.SyntaxModeForPath(path)
 		if options.typescript {
@@ -172,7 +284,7 @@ func prepareInput(invocation Invocation, options commandOptions) (preparedInput,
 	if options.stdin || (!invocation.StdinIsTTY && !options.interactive) {
 		text, err := io.ReadAll(invocation.Stdin)
 		if err != nil {
-			return preparedInput{}, fmt.Errorf("<stdin>: IOError: %w", err)
+			return preparedInput{}, &ioError{source: "<stdin>", err: err}
 		}
 		argv := []string{executable}
 		if options.stdin {

@@ -76,6 +76,8 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
+      --json                    Emit structured JSON output to stdout
+      --describe                Emit machine-readable CLI and language metadata as JSON
   -h, --help                    Show this help
   -v, --version                 Show version information
       --                        End option parsing
@@ -107,6 +109,7 @@ Version output comes from Go build metadata. Local builds are identified as `dev
 - `--check` cannot be combined with `-p`/`--print` or `-i`/`--interactive`.
 - `-p`/`--print` cannot evaluate modules.
 - Explicit stdin (`-`) cannot be combined with `-i`/`--interactive`.
+- `--json` cannot be combined with `-i`/`--interactive` or invoked with no source on a TTY.
 - When `-i`/`--interactive` follows a file, eval, or print operation, the REPL opens in the same Realm only if that operation succeeds (and inherits the file's syntax mode, so `-i app.ts` keeps TypeScript mode active).
 - With `--check`, JavaScript (`SyntaxJS`) parses only the entry source without executing or loading imports; TypeScript (`SyntaxTS`) parses and runs the built-in static type checker (resolving imported module types when a host `ModuleLoader` is configured) without executing user code.
 
@@ -124,9 +127,17 @@ Diagnostics are written to stderr without ANSI escape sequences. Source errors i
 
 | Status | Meaning |
 | --- | --- |
-| `0` | success, help, or version |
+| `0` | success, help, version, or `--describe` |
 | `1` | source, type, I/O, linking, or runtime failure |
 | `2` | invalid arguments or an invalid option combination |
+
+### Agent-friendly CLI (`--json` and `--describe`)
+
+- `coldmoon --describe` prints machine-readable JSON describing options, exit codes, the 26 reserved keywords (from `coldmoon.ReservedKeywords()`), contextual keywords, removed JS/TS syntax, preferred replacements, host globals, and diagnostic codes.
+- `coldmoon --json` emits a single `schemaVersion: "1"` JSON envelope to `stdout` (with HTML escaping disabled) and leaves CLI `stderr` empty. Program `stdout`/`stderr` are captured in the envelope; `--json --check` reports all collected static TypeScript diagnostics in one pass without executing user code.
+- Always place `--json` before the file path or `-e`/`-p` operand; tokens after the operand are forwarded unchanged to `process.argv`.
+
+See [docs/agent-friendly.md](docs/agent-friendly.md) for the full schema and diagnostic codes.
 
 ### Host globals & terminal runtime
 
@@ -202,6 +213,7 @@ git config core.hooksPath .githooks
 - [docs/language-modernization.md](docs/language-modernization.md) — Modernized strict JavaScript subset (26-keyword core, strict equality only, and removed legacy semantics).
 - [docs/typescript.md](docs/typescript.md) — Zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
 - [docs/architecture.md](docs/architecture.md) — Runtime ownership, safe source execution boundary, scheduler invariants, and deep-module architecture.
+- [docs/agent-friendly.md](docs/agent-friendly.md) — Agent-friendly CLI (`--json`, `--describe`), [AGENTS.md](AGENTS.md), and `.agents/skills/`.
 
 ## Inspiration
 

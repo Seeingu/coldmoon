@@ -22,6 +22,14 @@ state. A file, inline source, stdin batch, and REPL submission all pass through
 the same source boundary. `--interactive` reuses the Realm created for the
 successful preceding batch operation.
 
+For automation and coding agents, `internal/cli/agent.go` provides two
+non-interactive contracts without altering text-mode output: `--describe` emits
+machine-readable CLI and language-profile metadata (sourcing reserved keywords
+directly from `coldmoon.ReservedKeywords()`), and `--json` captures program
+stdout/stderr via `runtime.TerminalOptions` and emits a single
+`schemaVersion: "1"` JSON envelope to stdout while keeping CLI stderr empty. See
+[docs/agent-friendly.md](agent-friendly.md) for the schema and diagnostic codes.
+
 ## Safe source execution
 
 The `coldmoon` package describes an entry point as `Source`: text, diagnostic
@@ -36,12 +44,13 @@ The identity must match the value returned by the host's module resolver when an
 import cycle can resolve back to the entry. `Source.BaseDir` only supplies
 relative-import context.
 
-`CheckSource` parses the entry point and, for `SyntaxTS` sources, runs
-Coldmoon's built-in static type checker (resolving imported module types when a
-host `ModuleLoader` is configured) without executing user code; `SyntaxJS`
-checks parse only the entry point. `EvaluateSource` parses, type-checks
-`SyntaxTS` sources before execution, links when needed, executes, and drains the
-Agent scheduler before returning. A synchronous source diagnostic takes
+`CheckSourceDiagnostics` parses the entry point and, for `SyntaxTS` sources,
+runs Coldmoon's built-in static type checker (resolving imported module types
+when a host `ModuleLoader` is configured) without executing user code,
+returning all collected diagnostics; `CheckSource` wraps it and returns the
+first diagnostic. `SyntaxJS` checks parse only the entry point. `EvaluateSource`
+parses, type-checks `SyntaxTS` sources before execution, links when needed,
+executes, and drains the Agent scheduler before returning. A synchronous source diagnostic takes
 precedence over a later asynchronous language failure, but all remaining work
 still drains; invariant panics remain fatal. The older `ParseScript`,
 `ParseModule`, `Evaluate`, and `EvaluateModule` entry points remain compatibility
