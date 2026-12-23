@@ -24,6 +24,7 @@ Scoped rules for Coldmoon's CLI and REPL boundary. Inherits root [AGENTS.md](../
   - Reject `-i`/`--interactive` and TTY-without-source with exit code `2` and `ERR_USAGE`.
   - Guard `NaN`/`±Inf` and normalize `-0.0` to `0.0` when marshaling `result.value`.
 - **`--describe`**: Keep `buildDescribeDocument` in `agent.go` synchronized with `helpText`, `options.go`, `migrate.go`, and `coldmoon.ReservedKeywords()`.
+- **Experimental engine flags**: `--engine ast|vm|jit`, `--dump-bytecode`, `--dump-ir`, and `--jit-stats` configure `Agent.SetEngineConfig` cleanly (in `--json` mode, stats go into `engineStats` and dumps write into captured program stderr so CLI stderr stays empty).
 - **`migrate` subcommand**: `internal/cli/migrate.go` handles `coldmoon migrate [options] [path|-]` (dispatched from `Run` when the first token is `migrate`, or `--json migrate`), supports `--json` (`mode: "migrate"` with `migration` report), `--check`, `-o/--output`, `-w/--write`, `--no-verify`, `--loose-equality`, and `--typeof-null`. Keep it pure wrt `Invocation` streams and exit codes (`0`, `1`, `2`).
 - **REPL**: Continue on syntax/runtime/type errors and request continuation only when `Diagnostic.Incomplete` is true.
 - **Async rejections**: Drain unhandled promise rejections via `rejectionTracker` before returning from batch modes.

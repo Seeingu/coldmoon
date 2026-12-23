@@ -6,22 +6,26 @@ import (
 )
 
 type commandOptions struct {
-	evalCode    string
-	printCode   string
-	hasEval     bool
-	hasPrint    bool
-	file        string
-	hasFile     bool
-	stdin       bool
-	arguments   []string
-	inputType   string
-	typescript  bool
-	check       bool
-	interactive bool
-	jsonOutput  bool
-	describe    bool
-	showHelp    bool
-	showVersion bool
+	evalCode     string
+	printCode    string
+	hasEval      bool
+	hasPrint     bool
+	file         string
+	hasFile      bool
+	stdin        bool
+	arguments    []string
+	inputType    string
+	typescript   bool
+	check        bool
+	interactive  bool
+	jsonOutput   bool
+	describe     bool
+	showHelp     bool
+	showVersion  bool
+	engine       string
+	dumpBytecode bool
+	dumpIR       bool
+	jitStats     bool
 }
 
 type usageError struct {
@@ -37,6 +41,13 @@ func parseOptions(args []string) (commandOptions, error) {
 		if strings.HasPrefix(argument, "--input-type=") {
 			value := strings.TrimPrefix(argument, "--input-type=")
 			if err := setInputType(&options, value); err != nil {
+				return commandOptions{}, err
+			}
+			continue
+		}
+		if strings.HasPrefix(argument, "--engine=") {
+			value := strings.TrimPrefix(argument, "--engine=")
+			if err := setEngine(&options, value); err != nil {
 				return commandOptions{}, err
 			}
 			continue
@@ -80,6 +91,20 @@ func parseOptions(args []string) (commandOptions, error) {
 			return finishOptions(options)
 		case "--check":
 			options.check = true
+		case "--dump-bytecode":
+			options.dumpBytecode = true
+		case "--dump-ir":
+			options.dumpIR = true
+		case "--jit-stats":
+			options.jitStats = true
+		case "--engine":
+			if index+1 >= len(args) {
+				return commandOptions{}, &usageError{message: "--engine requires a value"}
+			}
+			index++
+			if err := setEngine(&options, args[index]); err != nil {
+				return commandOptions{}, err
+			}
 		case "--ts":
 			options.typescript = true
 		case "-i", "--interactive":
@@ -144,6 +169,14 @@ func setInputType(options *commandOptions, value string) error {
 	return nil
 }
 
+func setEngine(options *commandOptions, value string) error {
+	if value != "ast" && value != "vm" && value != "jit" {
+		return &usageError{message: `--engine must be "ast", "vm", or "jit"`}
+	}
+	options.engine = value
+	return nil
+}
+
 func validateOptions(options commandOptions) error {
 	if options.check && options.interactive {
 		return &usageError{message: "--check and -i/--interactive cannot be combined"}
@@ -177,16 +210,16 @@ func wantsJSONOutput(args []string) bool {
 		if argument == "--json" {
 			return true
 		}
-		if strings.HasPrefix(argument, "--input-type=") {
+		if strings.HasPrefix(argument, "--input-type=") || strings.HasPrefix(argument, "--engine=") {
 			continue
 		}
 		switch argument {
-		case "-e", "--eval", "-p", "--print", "--input-type":
+		case "-e", "--eval", "-p", "--print", "--input-type", "--engine":
 			if index+1 >= len(args) {
 				return false
 			}
 			index++
-		case "-h", "--help", "-v", "--version", "--describe", "--check", "--ts", "-i", "--interactive":
+		case "-h", "--help", "-v", "--version", "--describe", "--check", "--ts", "-i", "--interactive", "--dump-bytecode", "--dump-ir", "--jit-stats":
 			continue
 		default:
 			if argument == "" || argument[0] != '-' {

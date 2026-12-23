@@ -80,6 +80,10 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
+      --engine <mode>           Execution tier: ast (default), vm, or jit (experimental)
+      --dump-bytecode           Dump compiled Tier-1 bytecode (with --engine vm|jit)
+      --dump-ir                 Dump Tier-2 micro-IR passes (with --engine jit)
+      --jit-stats               Print VM/JIT execution statistics
       --json                    Emit structured JSON output to stdout
       --describe                Emit machine-readable CLI and language metadata as JSON
   -h, --help                    Show this help

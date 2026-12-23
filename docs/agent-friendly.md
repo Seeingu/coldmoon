@@ -46,6 +46,7 @@ Human text mode stays 100% backward compatible (no ANSI escapes, no Go stacks fo
 - `stdout` and `stderr` capture the user program's `console`/`print` output in `run`, `eval`, and `print` modes (omitted in `check`, `version`, and `usage` modes).
 - `result` is present only in `print` mode when `ok` is `true`. `result.value` is included for `null`, `boolean`, finite `number` (`-0` normalized to `0`), and `string` without invoking JS getters; `undefined`, `NaN`, `±Inf`, `bigint`, `symbol`, `object`, and `function` carry `type` and `formatted` only.
 - `migration` is present in `mode: "migrate"` and reports `files[]`, aggregate `totals` rewrite counts, `warnings[]` (e.g., `WARN_WITH_STATEMENT`, `WARN_EVAL_CALL`, `WARN_DYNAMIC_FUNCTION`, `WARN_UNSUPPORTED_DELETE`), `verified`, and `output` (when migrating single file or stdin to stdout).
+- `engineStats` is present when `--jit-stats` is passed, reporting `bytecodeCompiled`, `bytecodeFallbacks`, `vmCalls`, `jitCompiled`, `jitUnboxedCompiled`, `jitCalls`, `jitDeopts`, `icHits`, and `icMisses`.
 - `--describe` also includes `subcommands[]` documenting `coldmoon migrate` and its options.
 
 ### Diagnostic Codes & Recovery Hints

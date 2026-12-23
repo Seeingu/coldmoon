@@ -34,6 +34,10 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
+      --engine <mode>           Execution tier: ast (default), vm, or jit (experimental)
+      --dump-bytecode           Dump compiled Tier-1 bytecode (with --engine vm|jit)
+      --dump-ir                 Dump Tier-2 micro-IR passes (with --engine jit)
+      --jit-stats               Print VM/JIT execution statistics
       --json                    Emit structured JSON output to stdout
       --describe                Emit machine-readable CLI and language metadata as JSON
   -h, --help                    Show this help
@@ -167,6 +171,7 @@ func Run(invocation Invocation) int {
 		realmInvocation.Stdout = &progStdout
 		realmInvocation.Stderr = &progStderr
 		realm, tracker := newTerminalRealm(realmInvocation, prepared.processArgv)
+		configureEngine(realm, options, &progStderr)
 
 		var value coldmoon.Value
 		if prepared.moduleIdentity != "" {
@@ -203,11 +208,16 @@ func Run(invocation Invocation) int {
 		if ok && options.hasPrint {
 			env.Result = makeJSONResultValue(value)
 		}
+		if options.jitStats {
+			stats := realm.Agent.EngineStats()
+			env.EngineStats = &stats
+		}
 		writeJSON(invocation.Stdout, env)
 		return exitCode
 	}
 
 	realm, tracker := newTerminalRealm(invocation, prepared.processArgv)
+	configureEngine(realm, options, invocation.Stderr)
 	var value coldmoon.Value
 	if prepared.moduleIdentity != "" {
 		value, err = coldmoon.EvaluateSourceWithModuleIdentity(prepared.source, prepared.moduleIdentity, realm)
@@ -225,6 +235,23 @@ func Run(invocation Invocation) int {
 	}
 	if options.hasPrint {
 		fmt.Fprintln(invocation.Stdout, runtime.FormatValue(value))
+	}
+	if options.jitStats {
+		stats := realm.Agent.EngineStats()
+		fmt.Fprintf(
+			invocation.Stderr,
+			"[engine=%s] bc=%d fallback=%d vmCalls=%d jit=%d unboxed=%d jitCalls=%d deopts=%d icHit=%d icMiss=%d\n",
+			realm.Agent.ExecutionEngine(),
+			stats.BytecodeCompiled,
+			stats.BytecodeFallbacks,
+			stats.VMCalls,
+			stats.JITCompiled,
+			stats.JITUnboxedCompiled,
+			stats.JITCalls,
+			stats.JITDeopts,
+			stats.ICHits,
+			stats.ICMisses,
+		)
 	}
 	if options.interactive {
 		return runREPL(invocation, realm, tracker, prepared.replSyntax)
@@ -400,4 +427,21 @@ func newTerminalRealm(invocation Invocation, argv []string) (*coldmoon.Realm, *r
 		Argv:   argv,
 	})
 	return realm, tracker
+}
+
+func configureEngine(realm *coldmoon.Realm, options commandOptions, dumpWriter io.Writer) {
+	mode := coldmoon.EngineAST
+	if options.engine != "" {
+		if parsed, err := coldmoon.ParseExecutionEngine(options.engine); err == nil {
+			mode = parsed
+		}
+	}
+	cfg := coldmoon.EngineConfig{Mode: mode}
+	if options.dumpBytecode {
+		cfg.DumpBytecode = dumpWriter
+	}
+	if options.dumpIR {
+		cfg.DumpIR = dumpWriter
+	}
+	realm.Agent.SetEngineConfig(cfg)
 }

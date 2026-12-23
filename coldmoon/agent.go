@@ -31,6 +31,13 @@ type Agent struct {
 	// this agent may suspend on Atomics.wait. The engine has no Worker agents,
 	// so the main thread cannot block: nothing could ever notify it.
 	CanBlock bool
+
+	// Experimental Tier-1 bytecode VM & Tier-2 IR/JIT state.
+	engineConfig EngineConfig
+	engineStats  EngineStats
+	jitPipeline  *IRPipeline
+	jitBackend   JITBackend
+	vmCallDepth  int
 }
 
 // IncrementModuleAsyncEvaluationCount implements the agent-scoped counter

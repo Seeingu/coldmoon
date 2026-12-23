@@ -40,17 +40,18 @@ func (e *ioError) Error() string {
 func (e *ioError) Unwrap() error { return e.err }
 
 type jsonEnvelope struct {
-	SchemaVersion string               `json:"schemaVersion"`
-	OK            bool                 `json:"ok"`
-	Mode          string               `json:"mode"`
-	ExitCode      int                  `json:"exitCode"`
-	Version       string               `json:"version,omitempty"`
-	Source        *jsonSourceInfo      `json:"source,omitempty"`
-	Result        *jsonResultValue     `json:"result,omitempty"`
-	Stdout        *string              `json:"stdout,omitempty"`
-	Stderr        *string              `json:"stderr,omitempty"`
-	Diagnostics   []jsonDiagnostic     `json:"diagnostics,omitempty"`
-	Migration     *jsonMigrationReport `json:"migration,omitempty"`
+	SchemaVersion string                `json:"schemaVersion"`
+	OK            bool                  `json:"ok"`
+	Mode          string                `json:"mode"`
+	ExitCode      int                   `json:"exitCode"`
+	Version       string                `json:"version,omitempty"`
+	Source        *jsonSourceInfo       `json:"source,omitempty"`
+	Result        *jsonResultValue      `json:"result,omitempty"`
+	Stdout        *string               `json:"stdout,omitempty"`
+	Stderr        *string               `json:"stderr,omitempty"`
+	Diagnostics   []jsonDiagnostic      `json:"diagnostics,omitempty"`
+	Migration     *jsonMigrationReport  `json:"migration,omitempty"`
+	EngineStats   *coldmoon.EngineStats `json:"engineStats,omitempty"`
 }
 
 type jsonSourceInfo struct {
@@ -494,6 +495,24 @@ func buildDescribeDocument(version string) describeDocument {
 			{
 				Long:        "--ts",
 				Description: "Enable zero-config strict TypeScript mode for inline, stdin, or REPL input.",
+			},
+			{
+				Long:        "--engine",
+				Arg:         "<mode>",
+				Values:      []string{"ast", "vm", "jit"},
+				Description: "Select execution tier: ast (default), vm (experimental bytecode VM), or jit (experimental Tier-2 IR/JIT).",
+			},
+			{
+				Long:        "--dump-bytecode",
+				Description: "Dump compiled Tier-1 bytecode listings when running with --engine vm or --engine jit.",
+			},
+			{
+				Long:        "--dump-ir",
+				Description: "Dump Tier-2 micro-IR snapshots across optimization passes when running with --engine jit.",
+			},
+			{
+				Long:        "--jit-stats",
+				Description: "Report VM/JIT compilation, call, deoptimization, and inline-cache counters.",
 			},
 			{
 				Long:        "--json",

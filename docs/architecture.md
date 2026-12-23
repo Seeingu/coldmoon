@@ -230,6 +230,38 @@ strings sort numerically, other strings retain insertion order, and Symbols
 retain insertion order after all strings. Deleting and redefining a string or
 Symbol gives it a new insertion position.
 
+## Experimental VM & JIT engine
+
+Alongside the default AST tree-walking interpreter (`EngineAST`), Coldmoon
+includes an opt-in, readable 3-tier execution pipeline controlled by
+`--engine ast|vm|jit` (CLI) or `Agent.SetExecutionEngine` /
+`Agent.SetEngineConfig` (Go API):
+
+1. **Tier 0 (`EngineAST`)**: unchanged tree-walking spec oracle and transparent
+   per-function fallback for constructs not yet lowered (classes, generators,
+   async/await, `try...finally`, destructuring, spread calls).
+2. **Tier 1 (`EngineVM`)** — `coldmoon/vm_bytecode.go`,
+   `coldmoon/vm_compiler.go`, `coldmoon/vm_exec.go`:
+   - Lazily compiles ordinary functions and scripts to flat stack bytecode with
+     static local slot resolution, `*Binding`-backed closure cells (sharing
+     Coldmoon's own binding struct for AST↔VM interop), and `Disassemble()`.
+   - Executes synchronous calls directly without allocating full
+     `ExecutionContext` channels or mutexes, collecting runtime `TypeFeedback`
+     and monomorphic `BindingIC`/own-property fast paths.
+3. **Tier 2 (`EngineJIT`)** — `coldmoon/jit_ir.go`, `coldmoon/jit_lower.go`,
+   `coldmoon/jit_passes.go`, `coldmoon/jit_backend.go`:
+   - Triggers when a hot `BytecodeFunc` reaches `JITThreshold` (default `16`).
+   - Lifts bytecode to basic-block 3-address typed register micro-IR with
+     `IRFunction.Dump()`.
+   - Runs a pluggable `IRPipeline` (`IRPass` interface): constant folding,
+     feedback-driven type specialization with `IRGuardNum` deoptimization guards
+     and compare+branch fusion, and dead-code elimination.
+   - Compiles through a pluggable `JITBackend` interface. The default
+     `PortableJITBackend` provides a zero-allocation `unboxed-f64` kernel for
+     pure numeric functions/self-recursion and a dual-representation
+     `register-jit` backend for general JS functions. Failed guards bail out
+     cleanly back to Tier 1.
+
 ## Syntax semantics
 
 `StaticSemantics` owns parse-time whole-program queries. Scripts cache

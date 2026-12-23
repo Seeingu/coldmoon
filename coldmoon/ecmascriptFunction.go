@@ -39,6 +39,11 @@ type ECMAScriptFunction struct {
 	HomeObject                ObjectType
 	SourceText                string
 	IsClassConstructor        bool
+
+	// Cached Tier-1 bytecode compilation state and VM closure upvalues.
+	vmBytecode       *BytecodeFunc
+	vmCompileChecked bool
+	vmUpvalues       []*Binding
 }
 
 var (
@@ -82,6 +87,15 @@ func (e *ECMAScriptFunction) GetFunctionRealm() *Realm {
 func (e *ECMAScriptFunction) Call(thisArgument Value, argumentsList []Value) (co CompletionValue) {
 	agent := e.Agent()
 	function := e
+
+	if agent.engineConfig.Mode != EngineAST &&
+		!function.IsClassConstructor &&
+		function.ECMAScriptCode != nil &&
+		function.ECMAScriptCode.Type == FunctionTypeNormal {
+		if result, handled := function.callAccelerated(agent, thisArgument, argumentsList); handled {
+			return result
+		}
+	}
 
 	calleeContext, scope := PrepareForOrdinaryCall(agent, function, nil)
 	defer scope.Leave()

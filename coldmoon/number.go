@@ -377,14 +377,27 @@ const (
 	numberBitwiseOr
 )
 
+func jsFloatToInt32(x float64) int32 {
+	if math.IsNaN(x) || math.IsInf(x, 0) || x == 0 {
+		return 0
+	}
+	int64bit := math.Mod(math.Trunc(x), POW_2_32)
+	if int64bit < 0 {
+		int64bit += POW_2_32
+	}
+	return int32(uint32(int64bit))
+}
+
 func (n *NumberValue) NumberBitwiseOp(op numberBitwiseOp, other *NumberValue) *NumberValue {
+	l := jsFloatToInt32(float64(n.Data))
+	r := jsFloatToInt32(float64(other.Data))
 	switch op {
 	case numberBitwiseAnd:
-		return NewNumberValue(JSNumber(int64(n.Data) & int64(other.Data)))
+		return NewNumberValue(JSNumber(l & r))
 	case numberBitwiseOr:
-		return NewNumberValue(JSNumber(int64(n.Data) | int64(other.Data)))
+		return NewNumberValue(JSNumber(l | r))
 	case numberBitwiseXor:
-		return NewNumberValue(JSNumber(int64(n.Data) ^ int64(other.Data)))
+		return NewNumberValue(JSNumber(l ^ r))
 	}
 	panic("unreachable")
 }

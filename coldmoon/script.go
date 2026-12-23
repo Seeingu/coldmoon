@@ -152,5 +152,11 @@ func (s *ScriptRecord) evaluateInCurrentContext() CompletionValue {
 		lexicalEnv.InitializeBinding(name, function.ToValue())
 	}
 
+	if agent.engineConfig.Mode != EngineAST {
+		if result, handled := executeScriptAccelerated(agent, s, lexicalEnv); handled {
+			return result
+		}
+	}
+
 	return RunNode(agent, s.ECMAScriptCode)
 }
