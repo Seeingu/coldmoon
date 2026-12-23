@@ -239,31 +239,25 @@ func CreateDynamicFunction(
 	argCount := len(parameterList)
 	P := ""
 	if argCount > 0 {
-		P = parameterList[0].String()
+		P = ToString(agent, parameterList[0]).Data
 		for i := 1; i < argCount; i++ {
-			P += ", " + parameterList[i].String()
+			P += ", " + ToString(agent, parameterList[i]).Data
 		}
 	}
 
-	bodyString := bodyArg.String()
+	bodyString := ToString(agent, bodyArg).Data
 	sourceString := prefix + " anonymous(" + P + "\n) {\n" + bodyString + "\n}"
 	sourceText := sourceString
 
-	parser := NewParser(P, ParserContext{
-		FileName: "Function",
-	})
-	parameters := parameterSym.acceptFn(parser)
-	parser.validateFormalParameters(parameters)
-
-	parser = NewParser(bodyString, ParserContext{
-		FileName: "Function",
-	})
-	body := bodySym.acceptFn(parser)
-
-	parser = NewParser(sourceText, ParserContext{
-		FileName: "Function",
-	})
-	_ = exprSym.acceptFn(parser)
+	parameters, body := parseDynamicFunctionParts(
+		agent,
+		P,
+		bodyString,
+		sourceText,
+		parameterSym,
+		bodySym,
+		exprSym,
+	)
 
 	proto := GetPrototypeFromConstructor(newTarget, fallbackPrototype)
 
@@ -307,6 +301,43 @@ func CreateDynamicFunction(
 		// the own "prototype" property installed on generator functions.
 	}
 	return function
+}
+
+func parseDynamicFunctionParts(
+	agent *Agent,
+	paramsText string,
+	bodyText string,
+	sourceText string,
+	parameterSym *GrammarSymbol[*FormalParameters],
+	bodySym *GrammarSymbol[*FunctionBody],
+	exprSym *GrammarSymbol[Expression],
+) (*FormalParameters, *FunctionBody) {
+	defer func() {
+		if r := recover(); r != nil {
+			if pf, ok := r.(*parseFailure); ok {
+				panic(agent.ThrowException(SyntaxError, pf.message))
+			}
+			panic(r)
+		}
+	}()
+
+	parser := NewParser(paramsText, ParserContext{
+		FileName: "Function",
+	})
+	parameters := parameterSym.acceptFn(parser)
+	parser.validateFormalParameters(parameters)
+
+	parser = NewParser(bodyText, ParserContext{
+		FileName: "Function",
+	})
+	body := bodySym.acceptFn(parser)
+
+	parser = NewParser(sourceText, ParserContext{
+		FileName: "Function",
+	})
+	_ = exprSym.acceptFn(parser)
+
+	return parameters, body
 }
 
 func NewFunctionConstructor(realm *Realm) ObjectType {

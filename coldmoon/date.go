@@ -885,12 +885,12 @@ func NewDateConstructor(realm *Realm) ObjectType {
 		var co CompletionValue
 		if newTarget == nil {
 			now := time.Now().UTC()
-			return NewStringValue(ToDateString(JSNumber(now.UnixNano())))
+			return NewStringValue(ToDateString(JSNumber(now.UnixMilli())))
 		}
 		numberOfArgs := len(args)
 		var dv JSNumber
 		if numberOfArgs == 0 {
-			dv = JSNumber(time.Now().UnixNano())
+			dv = JSNumber(time.Now().UnixMilli())
 		} else if numberOfArgs == 1 {
 			value := argumentAt(args, 0)
 			var tv JSNumber
@@ -1059,7 +1059,7 @@ func NewDateConstructor(realm *Realm) ObjectType {
 		return NewNumberValue(dv)
 	}
 	var now BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		return NewNumberValue(JSNumber(time.Now().UnixNano()))
+		return NewNumberValue(JSNumber(time.Now().UnixMilli()))
 	}
 	var parse BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		s := argumentAt(args, 0).String()

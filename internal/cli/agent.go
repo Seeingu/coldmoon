@@ -40,16 +40,17 @@ func (e *ioError) Error() string {
 func (e *ioError) Unwrap() error { return e.err }
 
 type jsonEnvelope struct {
-	SchemaVersion string           `json:"schemaVersion"`
-	OK            bool             `json:"ok"`
-	Mode          string           `json:"mode"`
-	ExitCode      int              `json:"exitCode"`
-	Version       string           `json:"version,omitempty"`
-	Source        *jsonSourceInfo  `json:"source,omitempty"`
-	Result        *jsonResultValue `json:"result,omitempty"`
-	Stdout        *string          `json:"stdout,omitempty"`
-	Stderr        *string          `json:"stderr,omitempty"`
-	Diagnostics   []jsonDiagnostic `json:"diagnostics,omitempty"`
+	SchemaVersion string               `json:"schemaVersion"`
+	OK            bool                 `json:"ok"`
+	Mode          string               `json:"mode"`
+	ExitCode      int                  `json:"exitCode"`
+	Version       string               `json:"version,omitempty"`
+	Source        *jsonSourceInfo      `json:"source,omitempty"`
+	Result        *jsonResultValue     `json:"result,omitempty"`
+	Stdout        *string              `json:"stdout,omitempty"`
+	Stderr        *string              `json:"stderr,omitempty"`
+	Diagnostics   []jsonDiagnostic     `json:"diagnostics,omitempty"`
+	Migration     *jsonMigrationReport `json:"migration,omitempty"`
 }
 
 type jsonSourceInfo struct {
@@ -90,12 +91,20 @@ type describeDocument struct {
 	Name          string              `json:"name"`
 	Version       string              `json:"version"`
 	Usage         []string            `json:"usage"`
+	Subcommands   []describeSubcmd    `json:"subcommands,omitempty"`
 	Options       []describeOption    `json:"options"`
 	ExitCodes     []describeExitCode  `json:"exitCodes"`
 	Language      describeLanguage    `json:"language"`
 	HostGlobals   []describeGlobal    `json:"hostGlobals"`
 	Diagnostics   describeDiagnostics `json:"diagnostics"`
 	AgentTips     []string            `json:"agentTips"`
+}
+
+type describeSubcmd struct {
+	Name        string           `json:"name"`
+	Usage       string           `json:"usage"`
+	Description string           `json:"description"`
+	Options     []describeOption `json:"options"`
 }
 
 type describeOption struct {
@@ -430,6 +439,25 @@ func buildDescribeDocument(version string) describeDocument {
 			"coldmoon [options] [file|-] [arguments...]",
 			"coldmoon -e <code> [arguments...]",
 			"coldmoon -p <code> [arguments...]",
+			"coldmoon migrate [options] [path|-]",
+		},
+		Subcommands: []describeSubcmd{
+			{
+				Name:        "migrate",
+				Usage:       "coldmoon migrate [options] [path|-]",
+				Description: "Migrate standard JavaScript files, directories, or stdin into Coldmoon's strict 26-keyword JavaScript subset.",
+				Options: []describeOption{
+					{Short: "-o", Long: "--output", Arg: "<path>", Description: "Write migrated output to a file or directory.", Conflicts: []string{"-w/--write"}},
+					{Short: "-w", Long: "--write", Description: "Rewrite file(s) in place.", Conflicts: []string{"-o/--output", "-"}},
+					{Long: "--check", Description: "Migrate and verify without writing output files."},
+					{Long: "--no-verify", Description: "Skip post-migration Coldmoon syntax verification."},
+					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Verify migrated output as script or module."},
+					{Long: "--loose-equality", Arg: "<mode>", Values: []string{"helper", "strict"}, Description: "Lower == and != via an ECMAScript helper (default) or directly to === / !==."},
+					{Long: "--typeof-null", Arg: "<mode>", Values: []string{"compat", "native"}, Description: "Preserve JS typeof null === \"object\" (default) or adopt Coldmoon native typeof null === \"null\"."},
+					{Long: "--json", Description: "Emit structured JSON output (mode: \"migrate\") to stdout."},
+					{Short: "-h", Long: "--help", Description: "Show migrate subcommand usage."},
+				},
+			},
 		},
 		Options: []describeOption{
 			{

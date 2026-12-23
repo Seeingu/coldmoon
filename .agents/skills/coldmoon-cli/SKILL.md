@@ -40,7 +40,14 @@ Use Coldmoon's machine-readable flags instead of scraping text output or guessin
    - Exit `1`: `ERR_IO`, `ERR_SYNTAX`, `ERR_TYPE`, `ERR_LINK`, `ERR_RUNTIME`, or `ERR_UNHANDLED_REJECTION`. Read `diagnostics[].span`, `diagnostics[].sourceLine`, and `diagnostics[].hint` for targeted fixes.
    - Exit `2`: `ERR_USAGE`. Do not combine `--json` with `-i`/`--interactive`; never invoke `--json` without a source on a TTY.
 
-5. **Consult the language profile reference** when adapting standard JS/TS code for Coldmoon:
+5. **Migrate standard JavaScript to Coldmoon's strict subset** when adapting existing JS packages:
+   ```bash
+   ./bin/coldmoon migrate --json --check src/
+   ./bin/coldmoon migrate --input-type script legacy.js -o legacy.cm.js
+   ```
+   Use `--loose-equality strict --typeof-null native` to skip compatibility helpers when you want native Coldmoon semantics.
+
+6. **Consult the language profile reference** when adapting standard JS/TS code for Coldmoon:
    - [language-profile.md](references/language-profile.md)
 
 ## Quick Checks

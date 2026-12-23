@@ -22,6 +22,10 @@ Usage:
   coldmoon [options] [file|-] [arguments...]
   coldmoon -e <code> [arguments...]
   coldmoon -p <code> [arguments...]
+  coldmoon migrate [options] [path|-]
+
+Subcommands:
+  migrate                       Migrate standard JavaScript to Coldmoon strict JavaScript
 
 Options:
   -e, --eval <code>             Evaluate code
@@ -55,6 +59,9 @@ type Invocation struct {
 // os.Exit.
 func Run(invocation Invocation) int {
 	invocation = normalizeInvocation(invocation)
+	if isMigrateCommand(invocation.Argv[1:]) {
+		return runMigrate(invocation)
+	}
 	options, err := parseOptions(invocation.Argv[1:])
 	if err != nil {
 		if wantsJSONOutput(invocation.Argv[1:]) {

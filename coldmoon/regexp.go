@@ -271,12 +271,295 @@ func NewRegExpPrototype(realm *Realm) ObjectType {
 		return CreateRegExpStringIterator(agent, matcher.(*RegExpObject), s.Data, _global, _fullUnicode).ToValue()
 	}
 
+	replace := func(this Value, arguments []Value, _ ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
+		rxValue, ok := this.(*ObjectValue)
+		if !ok {
+			return co.ThrowTypeError(agent, "RegExp.prototype[Symbol.replace] receiver is not an object")
+		}
+		rx := rxValue.Object
+		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, argumentAt(arguments, 0)), co)
+		if isAbrupt {
+			return rt
+		}
+		replaceValue := argumentAt(arguments, 1)
+		sStr := s.Data
+		sUnits := utf16.Encode([]rune(sStr))
+		lengthS := JSInt(len(sUnits))
+		functionalReplace := IsCallable(replaceValue)
+		var replaceStr string
+		if !functionalReplace {
+			rv, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, replaceValue), co)
+			if isAbrupt {
+				return rt
+			}
+			replaceStr = rv.Data
+		}
+		flagsVal := rx.Get(NewStringPropertyKey("flags"))
+		flagsStr, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, flagsVal), co)
+		if isAbrupt {
+			return rt
+		}
+		globalFlag := strings.Contains(flagsStr.Data, "g")
+		fullUnicode := false
+		if globalFlag {
+			fullUnicode = strings.Contains(flagsStr.Data, "u") || strings.Contains(flagsStr.Data, "v")
+			_, isAbrupt, rt = ReturnIfAbrupt(
+				rx.Set(NewStringPropertyKey("lastIndex"), NewNumberValue(0), setThrowTypeThrow),
+				co,
+			)
+			if isAbrupt {
+				return rt
+			}
+		}
+
+		results := []ObjectType{}
+		for {
+			result, isAbrupt, rt := ReturnIfAbrupt(regExpExecObject(agent, rx, sStr), co)
+			if isAbrupt {
+				return rt
+			}
+			if result == NullValue {
+				break
+			}
+			resultObj := MustGetObject(result)
+			results = append(results, resultObj)
+			if !globalFlag {
+				break
+			}
+			matchStr, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, resultObj.Get(NewStringPropertyKey("0"))), co)
+			if isAbrupt {
+				return rt
+			}
+			if matchStr.Data == "" {
+				thisIndex, isAbrupt, rt := ReturnIfAbrupt(ToLength(agent, rx.Get(NewStringPropertyKey("lastIndex"))), co)
+				if isAbrupt {
+					return rt
+				}
+				nextIndex := AdvanceStringIndex(sStr, thisIndex, fullUnicode)
+				_, isAbrupt, rt = ReturnIfAbrupt(
+					rx.Set(NewStringPropertyKey("lastIndex"), NewNumberValue(nextIndex.ToNumber()), setThrowTypeThrow),
+					co,
+				)
+				if isAbrupt {
+					return rt
+				}
+			}
+		}
+
+		if len(results) == 0 {
+			return s
+		}
+
+		var accumulated strings.Builder
+		nextSourcePosition := JSInt(0)
+		for _, resultObj := range results {
+			resultLength, isAbrupt, rt := ReturnIfAbrupt(ToLength(agent, resultObj.Get(NewStringPropertyKey("length"))), co)
+			if isAbrupt {
+				return rt
+			}
+			nCaptures := max(resultLength-1, 0)
+			matched, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, resultObj.Get(NewStringPropertyKey("0"))), co)
+			if isAbrupt {
+				return rt
+			}
+			matchedUnits := utf16.Encode([]rune(matched.Data))
+			matchLength := JSInt(len(matchedUnits))
+			position, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, resultObj.Get(NewStringPropertyKey("index"))), co)
+			if isAbrupt {
+				return rt
+			}
+			if position < 0 {
+				position = 0
+			} else if position > lengthS {
+				position = lengthS
+			}
+			captures := make([]Value, nCaptures)
+			for n := JSInt(1); n <= nCaptures; n++ {
+				capVal := resultObj.Get(NewIntegerIndexPropertyKey(n))
+				if capVal != UndefinedValue {
+					capStr, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, capVal), co)
+					if isAbrupt {
+						return rt
+					}
+					capVal = capStr
+				}
+				captures[n-1] = capVal
+			}
+			namedCaptures := resultObj.Get(NewStringPropertyKey("groups"))
+			var replacement string
+			if functionalReplace {
+				replacerArgs := make([]Value, 0, len(captures)+4)
+				replacerArgs = append(replacerArgs, matched)
+				replacerArgs = append(replacerArgs, captures...)
+				replacerArgs = append(replacerArgs, NewNumberValue(position.ToNumber()))
+				replacerArgs = append(replacerArgs, s)
+				if namedCaptures != UndefinedValue {
+					replacerArgs = append(replacerArgs, namedCaptures)
+				}
+				replValue, isAbrupt, rt := ReturnIfAbrupt(replaceValue.Call(agent, UndefinedValue, replacerArgs), co)
+				if isAbrupt {
+					return rt
+				}
+				replStr, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, replValue), co)
+				if isAbrupt {
+					return rt
+				}
+				replacement = replStr.Data
+			} else {
+				var namedObj ObjectType
+				if namedCaptures != UndefinedValue {
+					namedObj, isAbrupt, rt = ReturnIfAbrupt(namedCaptures.ToObject(agent), co)
+					if isAbrupt {
+						return rt
+					}
+				}
+				replacement = regExpGetSubstitution(agent, matched.Data, sUnits, position, matchLength, captures, namedObj, replaceStr)
+			}
+			if position >= nextSourcePosition {
+				accumulated.WriteString(string(utf16.Decode(sUnits[nextSourcePosition:position])))
+				accumulated.WriteString(replacement)
+				nextSourcePosition = position + matchLength
+			}
+		}
+		if nextSourcePosition < lengthS {
+			accumulated.WriteString(string(utf16.Decode(sUnits[nextSourcePosition:])))
+		}
+		return NewStringValue(accumulated.String())
+	}
+	split := func(this Value, arguments []Value, _ ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
+		rxValue, ok := this.(*ObjectValue)
+		if !ok {
+			return co.ThrowTypeError(agent, "RegExp.prototype[Symbol.split] receiver is not an object")
+		}
+		rx := rxValue.Object
+		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, argumentAt(arguments, 0)), co)
+		if isAbrupt {
+			return rt
+		}
+		limitArg := argumentAt(arguments, 1)
+		c := rx.SpeciesConstructor(realm.Intrinsics.RegExpConstructor)
+		if c.IsAbrupt() {
+			return CompletionFrom(co, c)
+		}
+		flagsVal := rx.Get(NewStringPropertyKey("flags"))
+		flagsStr, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, flagsVal), co)
+		if isAbrupt {
+			return rt
+		}
+		flags := flagsStr.Data
+		fullUnicode := strings.Contains(flags, "u") || strings.Contains(flags, "v")
+		newFlags := flags
+		if !strings.Contains(flags, "y") {
+			newFlags = flags + "y"
+		}
+		splitterVal, isAbrupt, rt := ReturnIfAbrupt(
+			ObjectConstruct(c.Data(), []Value{rx.ToValue(), NewStringValue(newFlags)}, nil),
+			co,
+		)
+		if isAbrupt {
+			return rt
+		}
+		splitter := MustGetObject(splitterVal.ToValue())
+
+		A := ArrayCreate(agent, 0, nil)
+		lengthA := JSInt(0)
+
+		var lim uint32
+		if limitArg == UndefinedValue {
+			lim = ^uint32(0)
+		} else {
+			l, isAbrupt, rt := ReturnIfAbrupt(ToUint32(agent, limitArg), co)
+			if isAbrupt {
+				return rt
+			}
+			lim = uint32(l)
+		}
+		if lim == 0 {
+			return A.ToValue()
+		}
+
+		sStr := s.Data
+		sUnits := utf16.Encode([]rune(sStr))
+		size := JSInt(len(sUnits))
+		if size == 0 {
+			z, isAbrupt, rt := ReturnIfAbrupt(regExpExecObject(agent, splitter, sStr), co)
+			if isAbrupt {
+				return rt
+			}
+			if z != NullValue {
+				return A.ToValue()
+			}
+			A.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(0), NewStringValue(sStr))
+			return A.ToValue()
+		}
+
+		p := JSInt(0)
+		q := p
+		for q < size {
+			_, isAbrupt, rt = ReturnIfAbrupt(
+				splitter.Set(NewStringPropertyKey("lastIndex"), NewNumberValue(q.ToNumber()), setThrowTypeThrow),
+				co,
+			)
+			if isAbrupt {
+				return rt
+			}
+			z, isAbrupt, rt := ReturnIfAbrupt(regExpExecObject(agent, splitter, sStr), co)
+			if isAbrupt {
+				return rt
+			}
+			if z == NullValue {
+				q = AdvanceStringIndex(sStr, q, fullUnicode)
+				continue
+			}
+			e, isAbrupt, rt := ReturnIfAbrupt(ToLength(agent, splitter.Get(NewStringPropertyKey("lastIndex"))), co)
+			if isAbrupt {
+				return rt
+			}
+			if e > size {
+				e = size
+			}
+			if e == p {
+				q = AdvanceStringIndex(sStr, q, fullUnicode)
+				continue
+			}
+			T := string(utf16.Decode(sUnits[p:q]))
+			A.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(lengthA), NewStringValue(T))
+			lengthA++
+			if uint64(lengthA) == uint64(lim) {
+				return A.ToValue()
+			}
+			p = e
+			zObj := MustGetObject(z)
+			numCaps, isAbrupt, rt := ReturnIfAbrupt(ToLength(agent, zObj.Get(NewStringPropertyKey("length"))), co)
+			if isAbrupt {
+				return rt
+			}
+			numCaps = max(numCaps-1, 0)
+			for i := JSInt(1); i <= numCaps; i++ {
+				nextCapture := zObj.Get(NewIntegerIndexPropertyKey(i))
+				A.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(lengthA), nextCapture)
+				lengthA++
+				if uint64(lengthA) == uint64(lim) {
+					return A.ToValue()
+				}
+			}
+			q = p
+		}
+		T := string(utf16.Decode(sUnits[p:size]))
+		A.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(lengthA), NewStringValue(T))
+		return A.ToValue()
+	}
+
 	object.defineBuiltinFunction(realm, CMString("toString"), toString, 0)
 	object.defineBuiltinFunction(realm, CMString("exec"), exec, 1)
 	object.defineBuiltinFunction(realm, CMString("test"), test, 1)
 	object.defineBuiltinFunction(realm, WellKnownSymbolsSearch, search, 1)
 	object.defineBuiltinFunction(realm, WellKnownSymbolsMatch, match, 1)
 	object.defineBuiltinFunction(realm, WellKnownSymbolsMatchAll, matchAll, 1)
+	object.defineBuiltinFunction(realm, WellKnownSymbolsReplace, replace, 2)
+	object.defineBuiltinFunction(realm, WellKnownSymbolsSplit, split, 2)
 	object.defineBuiltinAccessor(realm, CMString("dotAll"), builtinAccessorParams{
 		Getter: dotAll,
 	})
@@ -315,11 +598,8 @@ func NewRegExpConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	// 22.2.4.1
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, target ObjectType) CompletionConvertable[Value] {
-		pattern := pkg.SliceSafeGet(argumentsList, 0)
-		if pattern == nil {
-			pattern = UndefinedValue
-		}
-		flags := pkg.SliceSafeGet(argumentsList, 1)
+		pattern := argumentAt(argumentsList, 0)
+		flags := argumentAt(argumentsList, 1)
 		patternIsRegexp := IsRegExp(pattern)
 		var newTarget ObjectType
 		if target == nil {
@@ -343,6 +623,16 @@ func NewRegExpConstructor(realm *Realm) ObjectType {
 				} else {
 					f = flags
 				}
+			} else if patternIsRegexp {
+				p = MustGetObject(pattern).Get(NewStringPropertyKey("source"))
+				if flags == UndefinedValue {
+					f = MustGetObject(pattern).Get(NewStringPropertyKey("flags"))
+				} else {
+					f = flags
+				}
+			} else {
+				p = pattern
+				f = flags
 			}
 		} else if patternIsRegexp {
 			p = pattern
@@ -439,6 +729,103 @@ func EscapeRegExpPattern(P string, F string) string {
 type MatchRecord struct {
 	StartIndex JSInt
 	EndIndex   JSInt
+}
+
+// regExpExecObject implements ECMA-262 RegExpExec for any object receiver
+// (not only *RegExpObject), so Symbol.replace/Symbol.split work with custom
+// RegExp subclasses and mocked exec methods.
+func regExpExecObject(agent *Agent, r ObjectType, s string) (co Completion[Value]) {
+	exec := r.Get(NewStringPropertyKey("exec"))
+	if IsCallable(exec) {
+		res, isAbrupt, rt := ReturnIfAbrupt(exec.Call(agent, r.ToValue(), []Value{NewStringValue(s)}), co)
+		if isAbrupt {
+			return rt
+		}
+		if !res.IsObject() && res != NullValue {
+			return co.ThrowTypeError(agent, "RegExpExec: exec did not return an object or null")
+		}
+		co.value = res
+		return
+	}
+	rx, ok := r.(*RegExpObject)
+	if !ok {
+		return co.ThrowTypeError(agent, "RegExpExec: receiver is not a RegExp object")
+	}
+	return RegExpBuiltinExec(agent, rx, s)
+}
+
+// regExpGetSubstitution implements ECMA-262 22.1.3.18.1 GetSubstitution.
+func regExpGetSubstitution(
+	agent *Agent,
+	matched string,
+	sUnits []uint16,
+	position JSInt,
+	matchLength JSInt,
+	captures []Value,
+	namedCaptures ObjectType,
+	template string,
+) string {
+	var result strings.Builder
+	nCaptures := len(captures)
+	for i := 0; i < len(template); i++ {
+		if template[i] != '$' || i+1 >= len(template) {
+			result.WriteByte(template[i])
+			continue
+		}
+		next := template[i+1]
+		switch {
+		case next == '$':
+			result.WriteByte('$')
+			i++
+		case next == '&':
+			result.WriteString(matched)
+			i++
+		case next == '`':
+			result.WriteString(string(utf16.Decode(sUnits[:position])))
+			i++
+		case next == '\'':
+			tailPos := position + matchLength
+			if tailPos < JSInt(len(sUnits)) {
+				result.WriteString(string(utf16.Decode(sUnits[tailPos:])))
+			}
+			i++
+		case next >= '0' && next <= '9':
+			firstDigit := int(next - '0')
+			if i+2 < len(template) && template[i+2] >= '0' && template[i+2] <= '9' {
+				twoDigit := firstDigit*10 + int(template[i+2]-'0')
+				if twoDigit >= 1 && twoDigit <= nCaptures {
+					if captures[twoDigit-1] != UndefinedValue {
+						result.WriteString(ToString(agent, captures[twoDigit-1]).Data)
+					}
+					i += 2
+					continue
+				}
+			}
+			if firstDigit >= 1 && firstDigit <= nCaptures {
+				if captures[firstDigit-1] != UndefinedValue {
+					result.WriteString(ToString(agent, captures[firstDigit-1]).Data)
+				}
+				i++
+			} else {
+				result.WriteByte('$')
+			}
+		case next == '<' && namedCaptures != nil:
+			closeIdx := strings.IndexByte(template[i+2:], '>')
+			if closeIdx < 0 {
+				result.WriteByte('$')
+				continue
+			}
+			groupName := template[i+2 : i+2+closeIdx]
+			capture := namedCaptures.Get(NewStringPropertyKey(groupName))
+			if capture != UndefinedValue {
+				result.WriteString(ToString(agent, capture).Data)
+			}
+			i += 2 + closeIdx
+		default:
+			result.WriteByte('$')
+		}
+	}
+	return result.String()
 }
 
 // 22.2.7.1

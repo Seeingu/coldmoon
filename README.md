@@ -68,6 +68,10 @@ Usage:
   coldmoon [options] [file|-] [arguments...]
   coldmoon -e <code> [arguments...]
   coldmoon -p <code> [arguments...]
+  coldmoon migrate [options] [path|-]
+
+Subcommands:
+  migrate                       Migrate standard JavaScript to Coldmoon strict JavaScript
 
 Options:
   -e, --eval <code>             Evaluate code
@@ -138,6 +142,38 @@ Diagnostics are written to stderr without ANSI escape sequences. Source errors i
 - Always place `--json` before the file path or `-e`/`-p` operand; tokens after the operand are forwarded unchanged to `process.argv`.
 
 See [docs/agent-friendly.md](docs/agent-friendly.md) for the full schema and diagnostic codes.
+
+### Migrating Standard JavaScript (`coldmoon migrate`)
+
+Use the built-in zero-dependency migrator to rewrite standard ECMAScript files, directories, or stdin into Coldmoon's strict 26-keyword JavaScript subset while preserving comments and formatting:
+
+```bash
+# Rewrite a single file to stdout (or -o <file> / -w in place)
+coldmoon migrate app.js -o app.coldmoon.js
+coldmoon migrate --input-type script lodash.js -o lodash.cm.js
+
+# Migrate an entire directory (preserving relative paths)
+coldmoon migrate src/ -o dist-cm/
+
+# Verify compatibility without writing files, emitting JSON diagnostics & stats
+coldmoon migrate --json --check src/
+
+# Adopt Coldmoon's native === / typeof null semantics instead of compat helpers
+coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.js
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --output <path>` | Write migrated output to a file or directory (conflicts with `-w`) |
+| `-w, --write` | Rewrite file(s) in place (conflicts with `-o` and `-`) |
+| `--check` | Migrate and verify without writing files |
+| `--no-verify` | Skip post-migration `coldmoon.CheckSourceDiagnostics` check |
+| `--input-type <script\|module>` | Verify migrated output as script or module |
+| `--loose-equality <helper\|strict>` | Lower `==`/`!=` via an ECMAScript helper (default) or directly to `===`/`!==` |
+| `--typeof-null <compat\|native>` | Preserve JS `typeof null === "object"` (default) or adopt Coldmoon native `"null"` |
+| `--json` | Emit one `schemaVersion: "1"` JSON envelope (`mode: "migrate"`) to stdout |
+
+Handled rewrites include `var` → `let` (with scope-aware hoisting), `==`/`!=` (specializing `null`/`undefined` and `typeof` checks), `typeof null` compat, `arguments` → rest parameters (preserving `.length`), duplicate parameters, `delete`, `in`, `for...in`, `do...while`, `void`, `debugger`, `{ __proto__: ... }`, legacy octal literals/escapes, and `Function('return this')()`. Non-lowerable constructs (`with`, `eval`, unqualified `delete`, dynamic `Function(...)`) emit structured warnings.
 
 ### Host globals & terminal runtime
 

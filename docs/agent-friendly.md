@@ -32,7 +32,7 @@ Human text mode stays 100% backward compatible (no ANSI escapes, no Go stacks fo
 {
   "schemaVersion": "1",
   "ok": true,
-  "mode": "run | eval | print | check | version | usage",
+  "mode": "run | eval | print | check | migrate | version | usage",
   "exitCode": 0,
   "version": "devel+...",
   "source": { "name": "app.ts", "kind": "module", "syntax": "ts" },
@@ -45,6 +45,8 @@ Human text mode stays 100% backward compatible (no ANSI escapes, no Go stacks fo
 
 - `stdout` and `stderr` capture the user program's `console`/`print` output in `run`, `eval`, and `print` modes (omitted in `check`, `version`, and `usage` modes).
 - `result` is present only in `print` mode when `ok` is `true`. `result.value` is included for `null`, `boolean`, finite `number` (`-0` normalized to `0`), and `string` without invoking JS getters; `undefined`, `NaN`, `±Inf`, `bigint`, `symbol`, `object`, and `function` carry `type` and `formatted` only.
+- `migration` is present in `mode: "migrate"` and reports `files[]`, aggregate `totals` rewrite counts, `warnings[]` (e.g., `WARN_WITH_STATEMENT`, `WARN_EVAL_CALL`, `WARN_DYNAMIC_FUNCTION`, `WARN_UNSUPPORTED_DELETE`), `verified`, and `output` (when migrating single file or stdin to stdout).
+- `--describe` also includes `subcommands[]` documenting `coldmoon migrate` and its options.
 
 ### Diagnostic Codes & Recovery Hints
 
