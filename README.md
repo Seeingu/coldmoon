@@ -4,8 +4,8 @@ A modernized strict JavaScript and zero-config TypeScript runtime written in pur
 
 <picture>
     <img alt="Coldmoon"
-         src="_assets/icon.webp"
-         width="50%">
+         src="_assets/banner.png"
+         width="100%">
 </picture>
 
 Coldmoon pairs a minimal, 26-keyword strict JavaScript core with native, `tsconfig`-free TypeScript execution and a built-in static type checker. It ships both as a standalone CLI/REPL and as a Go-embeddable engine with clean boundaries between language execution and host bindings.
