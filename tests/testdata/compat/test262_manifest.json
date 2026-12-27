@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "1",
+  "description": "Curated Test262-aligned compatibility scope manifest for Coldmoon's modernized strict 26-keyword JS profile.",
+  "cases": [
+    {
+      "id": "es/lexical-tdz",
+      "area": "language/statements/let",
+      "status": "supported",
+      "code": "let caught = false; try { console.log(x); } catch (e) { caught = e instanceof ReferenceError; } let x = 1; assert(caught && x === 1);"
+    },
+    {
+      "id": "es/arrow-lexical-this",
+      "area": "language/expressions/arrow-function",
+      "status": "supported",
+      "code": "const obj = { v: 42, get() { const f = () => this.v; return f(); } }; assertEqual(obj.get(), 42);"
+    },
+    {
+      "id": "es/class-private-elements",
+      "area": "language/expressions/class/elements",
+      "status": "supported",
+      "code": "class Box { #n = 0; inc() { this.#n += 1; return this.#n; } } const b = new Box(); assertEqual(b.inc(), 1); assertEqual(b.inc(), 2);"
+    },
+    {
+      "id": "es/destructuring-spread-rest",
+      "area": "language/expressions/array",
+      "status": "supported",
+      "code": "const [a, ...rest] = [1, 2, 3]; const { x, y = 9 } = { x: 4 }; assertEqual(a + rest.length + x + y, 16);"
+    },
+    {
+      "id": "es/optional-chain-nullish-logical-assign",
+      "area": "language/expressions/optional-chaining",
+      "status": "supported",
+      "code": "const o = {}; o.a ??= 5; assertEqual(o?.a, 5); assertEqual(o?.missing?.deep ?? 7, 7);"
+    },
+    {
+      "id": "es/promise-async-await",
+      "area": "built-ins/Promise",
+      "status": "supported",
+      "code": "const run = async () => (await Promise.resolve(20)) + 22; run().then((v) => assertEqual(v, 42));"
+    },
+    {
+      "id": "es/generator-yield-star",
+      "area": "language/expressions/generators",
+      "status": "supported",
+      "code": "function* inner() { yield 2; yield 3; } function* outer() { yield 1; yield* inner(); } assertEqual([...outer()].join(','), '1,2,3');"
+    },
+    {
+      "id": "es/map-set-symbol",
+      "area": "built-ins/Map",
+      "status": "supported",
+      "code": "const k = Symbol('k'); const m = new Map([[k, 10]]); const s = new Set([1, 2, 2]); assertEqual(m.get(k) + s.size, 12);"
+    },
+    {
+      "id": "es/proxy-reflect",
+      "area": "built-ins/Proxy",
+      "status": "supported",
+      "code": "const target = { a: 1 }; const p = new Proxy(target, { get(t, k) { return Reflect.get(t, k) * 2; } }); assertEqual(p.a, 2); assertEqual(Reflect.has(target, 'a'), true);"
+    },
+    {
+      "id": "es/typedarray-dataview",
+      "area": "built-ins/TypedArray",
+      "status": "supported",
+      "code": "const buf = new ArrayBuffer(4); const dv = new DataView(buf); dv.setUint16(0, 0x1234, false); const u8 = new Uint8Array(buf); assertEqual(u8[0], 0x12); assertEqual(u8[1], 0x34);"
+    },
+    {
+      "id": "es/bigint",
+      "area": "built-ins/BigInt",
+      "status": "supported",
+      "code": "assertEqual((10n ** 3n) + 24n, 1024n);"
+    },
+    {
+      "id": "es/regexp-unicode-named-groups",
+      "area": "built-ins/RegExp",
+      "status": "supported",
+      "code": "const m = '2026-12-26'.match(/^(?<y>\\d{4})-(?<m>\\d{2})-(?<d>\\d{2})$/); assertEqual(m.groups.y, '2026'); assertEqual(m.groups.d, '26');"
+    },
+    {
+      "id": "es/json-object-hasown",
+      "area": "built-ins/JSON",
+      "status": "supported",
+      "code": "const o = JSON.parse('{\"a\":1}'); assertEqual(Object.hasOwn(o, 'a'), true); assertEqual(Object.hasOwn(o, 'toString'), false);"
+    },
+    {
+      "id": "es/date-utc",
+      "area": "built-ins/Date",
+      "status": "supported",
+      "code": "const d = new Date(Date.UTC(2026, 0, 2, 3, 4, 5)); assertEqual(d.toISOString(), '2026-01-02T03:04:05.000Z');"
+    },
+    {
+      "id": "es/contextual-keywords-as-identifiers",
+      "area": "language/identifiers",
+      "status": "intentional_divergence",
+      "note": "Contextual keywords (async, static, from, as, of, extends, catch, finally, await, yield) are usable as ordinary identifiers outside their syntactic positions.",
+      "code": "const from = 1; const as = 2; const of = 3; const async = 4; assertEqual(from + as + of + async, 10);"
+    },
+    {
+      "id": "div/typeof-null",
+      "area": "language/expressions/typeof",
+      "status": "intentional_divergence",
+      "note": "Coldmoon fixes typeof null to return 'null' instead of 'object'.",
+      "code": "assertEqual(typeof null, 'null');"
+    },
+    {
+      "id": "div/immutable-globals",
+      "area": "built-ins/global",
+      "status": "intentional_divergence",
+      "note": "Global undefined, NaN, and Infinity are non-writable and non-configurable.",
+      "code": "assertEqual(Object.getOwnPropertyDescriptor(globalThis, 'NaN').writable, false); assertEqual(Object.getOwnPropertyDescriptor(globalThis, 'Infinity').writable, false); assertEqual(Object.getOwnPropertyDescriptor(globalThis, 'undefined').writable, false);"
+    },
+    {
+      "id": "div/strict-only-default",
+      "area": "language/directive-prologue",
+      "status": "intentional_divergence",
+      "note": "Coldmoon is unconditionally strict mode even without 'use strict'.",
+      "code": "let threw = false; try { (function() { return this; })(); const f = function() { return this === undefined; }; assert(f()); } catch (e) { threw = true; } assert(!threw);"
+    },
+    {
+      "id": "unsup/var-declaration",
+      "area": "language/statements/variable",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of let/const.",
+      "code": "var x = 1;"
+    },
+    {
+      "id": "unsup/loose-equality",
+      "area": "language/expressions/equals",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Only strict === and !== are allowed.",
+      "code": "1 == '1';"
+    },
+    {
+      "id": "unsup/with-statement",
+      "area": "language/statements/with",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed dynamic scope statement.",
+      "code": "with ({}) {}"
+    },
+    {
+      "id": "unsup/do-while",
+      "area": "language/statements/do-while",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of while/for.",
+      "code": "do {} while (false);"
+    },
+    {
+      "id": "unsup/delete-operator",
+      "area": "language/expressions/delete",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of Reflect.deleteProperty.",
+      "code": "const o = { a: 1 }; delete o.a;"
+    },
+    {
+      "id": "unsup/in-operator",
+      "area": "language/expressions/in",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of Reflect.has / Object.hasOwn.",
+      "code": "'a' in { a: 1 };"
+    },
+    {
+      "id": "unsup/for-in",
+      "area": "language/statements/for-in",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of for...of with Object.keys()/entries().",
+      "code": "for (const k in { a: 1 }) {}"
+    },
+    {
+      "id": "unsup/void-operator",
+      "area": "language/expressions/void",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Removed in favor of undefined.",
+      "code": "void 0;"
+    },
+    {
+      "id": "unsup/debugger-statement",
+      "area": "language/statements/debugger",
+      "status": "unsupported",
+      "expectCategory": "runtime",
+      "note": "Removed from keywordsMap; standalone debugger; fails as an unresolvable ReferenceError.",
+      "code": "debugger;"
+    },
+    {
+      "id": "unsup/eval-global",
+      "area": "built-ins/eval",
+      "status": "unsupported",
+      "expectCategory": "runtime",
+      "note": "Direct and indirect eval are removed.",
+      "code": "eval('1 + 1');"
+    },
+    {
+      "id": "unsup/magic-arguments",
+      "area": "language/arguments-object",
+      "status": "unsupported",
+      "expectCategory": "runtime",
+      "note": "Use rest parameters (...args).",
+      "code": "(function() { return arguments.length; })(1);"
+    },
+    {
+      "id": "unsup/node-cjs-require",
+      "area": "host/node-compat",
+      "status": "unsupported",
+      "expectCategory": "runtime",
+      "note": "CommonJS require and Node native addons (.node / N-API) are outside Coldmoon scope.",
+      "code": "require('./addon.node');"
+    },
+    {
+      "id": "unsup/ts-runtime-namespace",
+      "area": "typescript/excluded",
+      "status": "unsupported",
+      "syntax": "ts",
+      "expectCategory": "syntax",
+      "note": "Excluded legacy TS form; use ES modules.",
+      "code": "namespace Foo { export const x = 1; }"
+    },
+    {
+      "id": "unsup/ts-prefix-cast",
+      "area": "typescript/excluded",
+      "status": "unsupported",
+      "syntax": "ts",
+      "expectCategory": "syntax",
+      "note": "Use expr as Type instead of <Type>expr.",
+      "code": "const x = <number>1;"
+    },
+    {
+      "id": "unsup/ts-parameter-property",
+      "area": "typescript/excluded",
+      "status": "unsupported",
+      "syntax": "ts",
+      "expectCategory": "syntax",
+      "note": "Declare class fields explicitly.",
+      "code": "class A { constructor(public x: number) {} }"
+    }
+  ]
+}

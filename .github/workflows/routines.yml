@@ -1,0 +1,65 @@
+name: Weekly Routines
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz-and-health:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: make test
+
+      - name: Race detector
+        run: make race
+
+      - name: Fuzz smoke (15s per target)
+        run: make fuzz-smoke FUZZTIME=15s
+
+      - name: Advisory deadcode report
+        run: |
+          {
+            echo "## Deadcode Report (Advisory)"
+            echo '```text'
+            go run golang.org/x/tools/cmd/deadcode@latest ./... || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  benchmarks:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Run benchmarks
+        run: |
+          go test -bench=. -benchmem -benchtime=200ms -run='^$' ./coldmoon | tee bench.txt
+          {
+            echo "## Benchmarks"
+            echo '```text'
+            cat bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

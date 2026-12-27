@@ -429,3 +429,28 @@ bitwiseLoop(100);`
 		}
 	}
 }
+
+func TestShiftECMA32Bit(t *testing.T) {
+	src := `
+function shifts(x, y) {
+  return [(x >>> y), (x >> y), (x << y), ((-1) >>> 1), (1 << 33)].join(",");
+}
+shifts(-1, 1) + "|" + shifts(-8, 2) + "|" + shifts(3, 35);`
+	astVal, _, astErr := evalWithEngine(t, EngineAST, src)
+	if astErr != nil {
+		t.Fatalf("EngineAST shift error: %v", astErr)
+	}
+	want := "2147483647,-1,-2,2147483647,2|1073741822,-2,-32,2147483647,2|0,0,24,2147483647,2"
+	if astVal.String() != want {
+		t.Fatalf("EngineAST shift got %q, want %q", astVal.String(), want)
+	}
+	for _, mode := range []ExecutionEngine{EngineVM, EngineJIT} {
+		gotVal, _, err := evalWithEngine(t, mode, src)
+		if err != nil {
+			t.Fatalf("%s shift error: %v", mode, err)
+		}
+		if !IsStrictlyEqual(astVal, gotVal) {
+			t.Fatalf("%s shift mismatch: got %q, want %q", mode, gotVal.String(), astVal.String())
+		}
+	}
+}

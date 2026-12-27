@@ -421,6 +421,7 @@ type tsScopeDecls struct {
 // completely decoupled from runtime JS AST structs.
 type tsTypeInfo struct {
 	Spans        map[any]tsSpan
+	NameSpans    map[any]tsSpan
 	Bindings     map[*LexicalBinding]*tsBindingMeta
 	CatchTypes   map[*CatchParameter]tsTypeNode
 	Functions    map[any]*tsFunctionMeta
@@ -436,6 +437,7 @@ type tsTypeInfo struct {
 func newTSTypeInfo() *tsTypeInfo {
 	return &tsTypeInfo{
 		Spans:             make(map[any]tsSpan),
+		NameSpans:         make(map[any]tsSpan),
 		Bindings:          make(map[*LexicalBinding]*tsBindingMeta),
 		CatchTypes:        make(map[*CatchParameter]tsTypeNode),
 		Functions:         make(map[any]*tsFunctionMeta),
@@ -462,6 +464,24 @@ func (info *tsTypeInfo) spanOf(node any) (tsSpan, bool) {
 		return tsSpan{}, false
 	}
 	span, ok := info.Spans[node]
+	return span, ok
+}
+
+func (info *tsTypeInfo) recordNameSpan(node any, start, end int) {
+	if info == nil || node == nil {
+		return
+	}
+	if end < start {
+		end = start
+	}
+	info.NameSpans[node] = tsSpan{Start: start, End: end}
+}
+
+func (info *tsTypeInfo) nameSpanOf(node any) (tsSpan, bool) {
+	if info == nil || node == nil {
+		return tsSpan{}, false
+	}
+	span, ok := info.NameSpans[node]
 	return span, ok
 }
 

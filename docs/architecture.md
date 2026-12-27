@@ -27,8 +27,14 @@ non-interactive contracts without altering text-mode output: `--describe` emits
 machine-readable CLI and language-profile metadata (sourcing reserved keywords
 directly from `coldmoon.ReservedKeywords()`), and `--json` captures program
 stdout/stderr via `runtime.TerminalOptions` and emits a single
-`schemaVersion: "1"` JSON envelope to stdout while keeping CLI stderr empty. See
-[docs/agent-friendly.md](agent-friendly.md) for the schema and diagnostic codes.
+`schemaVersion: "1"` JSON envelope to stdout while keeping CLI stderr empty.
+The unified subcommands `coldmoon check`, `coldmoon test`, `coldmoon nav`
+(backed by `coldmoon.BuildNavIndex`), and `coldmoon migrate` share the same
+exit codes and JSON envelope contract. See
+[docs/agent-friendly.md](agent-friendly.md),
+[docs/embedding-and-bridge.md](embedding-and-bridge.md), and
+[docs/compatibility.md](compatibility.md) for the schema, embedding contract,
+and compatibility suites.
 
 ## Safe source execution
 
@@ -180,7 +186,11 @@ Host-provided entry modules opt into the same cache through
 loading, so every edge in a cyclic graph converges on the same record.
 
 The language core knows neither filesystem paths nor file-reading APIs.
-`runtime.FilesystemModuleLoader` implements the terminal/Test262 host seam and
+`coldmoon.NativeModuleLoader` extends `ModuleLoader` so hosts can supply
+Go-backed synthetic ES modules (`coldmoon.NewSyntheticModule`) alongside
+TypeScript declaration text (`.d.ts`) returned by `Load` for static checking.
+`std.ModuleLoader` serves the 20 built-in `std:*` modules (see [std.md](std.md))
+and delegates non-`std:` specifiers to `runtime.FilesystemModuleLoader`, which
 uses absolute cleaned paths as identities. It resolves explicit ESM extensions
 (`.ts`, `.mts`, `.js`, `.mjs`) and, when a TypeScript module imports a `.js` or
 `.mjs` specifier whose exact file does not exist on disk, falls back to the
@@ -236,6 +246,17 @@ Alongside the default AST tree-walking interpreter (`EngineAST`), Coldmoon
 includes an opt-in, readable 3-tier execution pipeline controlled by
 `--engine ast|vm|jit` (CLI) or `Agent.SetExecutionEngine` /
 `Agent.SetEngineConfig` (Go API):
+
+```mermaid
+flowchart LR
+    Src["Source (JS / TS)"] --> Parse["Parser + tsTypeInfo"]
+    Parse --> T0["Tier 0: EngineAST (Spec Oracle)"]
+    Parse --> T1["Tier 1: Bytecode VM (TypeFeedback + IC)"]
+    T1 -- "unsupported construct fallback" --> T0
+    T1 -- "hot (calls >= JITThreshold)" --> IR["Tier 2: Micro-IR Passes (Fold / Spec / DCE)"]
+    IR --> JIT["PortableJITBackend (unboxed-f64 / register-jit)"]
+    JIT -- "guard failure (deopt)" --> T1
+```
 
 1. **Tier 0 (`EngineAST`)**: unchanged tree-walking spec oracle and transparent
    per-function fallback for constructs not yet lowered (classes, generators,
@@ -294,10 +315,11 @@ intentionally drops legacy ECMAScript constructs and quirks; see
 
 Each deep module has focused contract tests and participates in the ordinary
 package regression and race checks (`make test`, `make race`, and
-`make cli-smoke`). GitHub Actions (`.github/workflows/build.yml`) runs
-`make build` and `make cli-smoke`, while `.githooks/pre-push` enforces
-`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`
-on pushes to `main`.
+`make cli-smoke`). Both GitHub Actions (`.github/workflows/build.yml`) and
+`.githooks/pre-push` (on pushes to `main`) enforce `go vet ./...`,
+`make build`, `make test`, `make race`, and `make cli-smoke`. Scheduled
+read-only maintenance checks (fuzzing, benchmarks, and advisory deadcode
+analysis) live in `.github/workflows/routines.yml`.
 
 Each module should expose a small interface, keep implementation details local,
 and add an adapter seam only when at least two real implementations exist.

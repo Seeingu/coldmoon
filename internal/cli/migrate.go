@@ -23,6 +23,7 @@ Options:
   -o, --output <path>           Write output to a file or directory
   -w, --write                   Rewrite file(s) in place
       --check                   Migrate and verify without writing files
+      --strict                  Fail (exit 1) when non-lowerable warnings are emitted
       --no-verify               Skip post-migration Coldmoon syntax verification
       --input-type <type>       Verify output as script or module
       --loose-equality <mode>   How to lower == and !=: helper (default) or strict
@@ -35,6 +36,7 @@ type migrateOptions struct {
 	output        string
 	writeInPlace  bool
 	check         bool
+	strict        bool
 	noVerify      bool
 	inputType     string
 	looseEquality migrate.LooseEqualityMode
@@ -47,11 +49,14 @@ type migrateOptions struct {
 }
 
 type jsonMigrationReport struct {
-	Files    []jsonMigratedFile `json:"files"`
-	Totals   migrate.Stats      `json:"totals"`
-	Warnings []migrate.Warning  `json:"warnings,omitempty"`
-	Verified bool               `json:"verified"`
-	Output   *string            `json:"output,omitempty"`
+	Files        []jsonMigratedFile `json:"files"`
+	Totals       migrate.Stats      `json:"totals"`
+	Warnings     []migrate.Warning  `json:"warnings,omitempty"`
+	Verified     bool               `json:"verified"`
+	CheckOnly    bool               `json:"checkOnly,omitempty"`
+	ChangedFiles int                `json:"changedFiles"`
+	WarningCount int                `json:"warningCount"`
+	Output       *string            `json:"output,omitempty"`
 }
 
 type jsonMigratedFile struct {
@@ -101,6 +106,8 @@ func parseMigrateArgs(args []string) (migrateOptions, error) {
 			opts.writeInPlace = true
 		case arg == "--check":
 			opts.check = true
+		case arg == "--strict":
+			opts.strict = true
 		case arg == "--no-verify":
 			opts.noVerify = true
 		case arg == "-o" || arg == "--output":
@@ -299,9 +306,30 @@ func runMigrateStdin(invocation Invocation, opts migrateOptions) int {
 	}
 
 	kind := selectedSourceKind(opts.inputType, coldmoon.SourceScript)
-	res, diag := migrateAndVerifyOne("<stdin>", string(data), kind, opts)
-	if diag != nil {
-		return emitMigrateFailure(invocation, opts, []jsonDiagnostic{*diag}, nil)
+	res, diags := migrateAndVerifyOne("<stdin>", string(data), kind, opts)
+	var report *jsonMigrationReport
+	if res != nil {
+		changedFiles := 0
+		if res.Changed {
+			changedFiles = 1
+		}
+		report = &jsonMigrationReport{
+			Files: []jsonMigratedFile{{
+				Source:   "<stdin>",
+				Changed:  res.Changed,
+				Verified: !opts.noVerify && len(diags) == 0,
+				Stats:    res.Stats,
+			}},
+			Totals:       res.Stats,
+			Warnings:     res.Warnings,
+			Verified:     !opts.noVerify && len(diags) == 0,
+			CheckOnly:    opts.check,
+			ChangedFiles: changedFiles,
+			WarningCount: len(res.Warnings),
+		}
+	}
+	if len(diags) > 0 {
+		return emitMigrateFailure(invocation, opts, diags, report)
 	}
 
 	outPath := ""
@@ -309,25 +337,16 @@ func runMigrateStdin(invocation Invocation, opts migrateOptions) int {
 		outPath = absolutePath(invocation.Cwd, opts.output)
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			ioErr := &ioError{source: outPath, err: err}
-			return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, nil)
+			return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, report)
 		}
 		if err := os.WriteFile(outPath, []byte(res.Code), 0o644); err != nil {
 			ioErr := &ioError{source: outPath, err: err}
-			return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, nil)
+			return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, report)
 		}
 	}
 
-	report := &jsonMigrationReport{
-		Files: []jsonMigratedFile{{
-			Source:   "<stdin>",
-			Output:   outPath,
-			Changed:  res.Changed,
-			Verified: !opts.noVerify,
-			Stats:    res.Stats,
-		}},
-		Totals:   res.Stats,
-		Warnings: res.Warnings,
-		Verified: !opts.noVerify,
+	if report != nil {
+		report.Files[0].Output = outPath
 	}
 	if opts.jsonOutput {
 		if !opts.check && outPath == "" {
@@ -362,9 +381,30 @@ func runMigrateFile(invocation Invocation, opts migrateOptions, path string) int
 		defaultKind = coldmoon.SourceScript
 	}
 	kind := selectedSourceKind(opts.inputType, defaultKind)
-	res, diag := migrateAndVerifyOne(path, string(data), kind, opts)
-	if diag != nil {
-		return emitMigrateFailure(invocation, opts, []jsonDiagnostic{*diag}, nil)
+	res, diags := migrateAndVerifyOne(path, string(data), kind, opts)
+	var report *jsonMigrationReport
+	if res != nil {
+		changedFiles := 0
+		if res.Changed {
+			changedFiles = 1
+		}
+		report = &jsonMigrationReport{
+			Files: []jsonMigratedFile{{
+				Source:   path,
+				Changed:  res.Changed,
+				Verified: !opts.noVerify && len(diags) == 0,
+				Stats:    res.Stats,
+			}},
+			Totals:       res.Stats,
+			Warnings:     res.Warnings,
+			Verified:     !opts.noVerify && len(diags) == 0,
+			CheckOnly:    opts.check,
+			ChangedFiles: changedFiles,
+			WarningCount: len(res.Warnings),
+		}
+	}
+	if len(diags) > 0 {
+		return emitMigrateFailure(invocation, opts, diags, report)
 	}
 
 	outPath := ""
@@ -377,26 +417,17 @@ func runMigrateFile(invocation Invocation, opts migrateOptions, path string) int
 		if outPath != "" {
 			if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 				ioErr := &ioError{source: outPath, err: err}
-				return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, nil)
+				return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, report)
 			}
 			if err := os.WriteFile(outPath, []byte(res.Code), 0o644); err != nil {
 				ioErr := &ioError{source: outPath, err: err}
-				return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, nil)
+				return emitMigrateFailure(invocation, opts, []jsonDiagnostic{ioJSONDiagnostic(ioErr)}, report)
 			}
 		}
 	}
 
-	report := &jsonMigrationReport{
-		Files: []jsonMigratedFile{{
-			Source:   path,
-			Output:   outPath,
-			Changed:  res.Changed,
-			Verified: !opts.noVerify,
-			Stats:    res.Stats,
-		}},
-		Totals:   res.Stats,
-		Warnings: res.Warnings,
-		Verified: !opts.noVerify,
+	if report != nil {
+		report.Files[0].Output = outPath
 	}
 	if opts.jsonOutput {
 		if !opts.check && outPath == "" {
@@ -457,8 +488,9 @@ func runMigrateDir(invocation Invocation, opts migrateOptions, dir string) int {
 	sort.Strings(files)
 
 	report := &jsonMigrationReport{
-		Files:    make([]jsonMigratedFile, 0, len(files)),
-		Verified: !opts.noVerify,
+		Files:     make([]jsonMigratedFile, 0, len(files)),
+		Verified:  !opts.noVerify,
+		CheckOnly: opts.check,
 	}
 	var diags []jsonDiagnostic
 	for _, srcPath := range files {
@@ -477,12 +509,28 @@ func runMigrateDir(invocation Invocation, opts migrateOptions, dir string) int {
 			defaultKind = coldmoon.SourceScript
 		}
 		kind := selectedSourceKind(opts.inputType, defaultKind)
-		res, diag := migrateAndVerifyOne(srcPath, string(data), kind, opts)
-		if diag != nil {
-			diags = append(diags, *diag)
+		res, fileDiags := migrateAndVerifyOne(srcPath, string(data), kind, opts)
+		if res != nil {
+			report.Totals.Add(res.Stats)
+			report.Warnings = append(report.Warnings, res.Warnings...)
+			report.WarningCount += len(res.Warnings)
+			if res.Changed {
+				report.ChangedFiles++
+			}
+		}
+		if len(fileDiags) > 0 {
+			diags = append(diags, fileDiags...)
+			changed := false
+			var stats migrate.Stats
+			if res != nil {
+				changed = res.Changed
+				stats = res.Stats
+			}
 			report.Files = append(report.Files, jsonMigratedFile{
 				Source:   srcPath,
+				Changed:  changed,
 				Verified: false,
+				Stats:    stats,
 			})
 			continue
 		}
@@ -511,11 +559,10 @@ func runMigrateDir(invocation Invocation, opts migrateOptions, dir string) int {
 			Verified: !opts.noVerify,
 			Stats:    res.Stats,
 		})
-		report.Totals.Add(res.Stats)
-		report.Warnings = append(report.Warnings, res.Warnings...)
 	}
 
 	ok := len(diags) == 0
+	report.Verified = !opts.noVerify && ok
 	exitCode := 0
 	if !ok {
 		exitCode = 1
@@ -534,17 +581,31 @@ func runMigrateDir(invocation Invocation, opts migrateOptions, dir string) int {
 
 	printMigrateWarningsText(invocation.Stderr, report.Warnings)
 	for _, d := range diags {
-		if d.Span != nil {
-			fmt.Fprintf(invocation.Stderr, "%s:%d:%d: %s: %s\n", d.Source, d.Span.StartLine, d.Span.StartColumn, d.ErrorName, d.Message)
-		} else {
-			fmt.Fprintf(invocation.Stderr, "%s: %s: %s\n", d.Source, d.ErrorName, d.Message)
-		}
+		renderJSONDiagnosticText(invocation.Stderr, d)
 	}
-	fmt.Fprintf(invocation.Stdout, "migrated %d file(s)\n", len(report.Files))
+	if opts.check {
+		fmt.Fprintf(invocation.Stdout, "checked %d file(s) (%d need migration, %d warning(s))\n", len(report.Files), report.ChangedFiles, report.WarningCount)
+	} else {
+		fmt.Fprintf(invocation.Stdout, "migrated %d file(s)\n", len(report.Files))
+	}
 	return exitCode
 }
 
-func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migrateOptions) (*migrate.Result, *jsonDiagnostic) {
+func migrateSpanToJSON(sp *migrate.Span) *jsonSpan {
+	if sp == nil {
+		return nil
+	}
+	return &jsonSpan{
+		StartLine:   sp.Start.Line,
+		StartColumn: sp.Start.Column,
+		EndLine:     sp.End.Line,
+		EndColumn:   sp.End.Column,
+		StartOffset: sp.Start.Offset,
+		EndOffset:   sp.End.Offset,
+	}
+}
+
+func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migrateOptions) (*migrate.Result, []jsonDiagnostic) {
 	res, err := migrate.Migrate(text, migrate.Options{
 		SourceName:    name,
 		LooseEquality: opts.looseEquality,
@@ -554,32 +615,28 @@ func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migra
 	if err != nil {
 		var pe *migrate.ParseError
 		if errors.As(err, &pe) {
-			return nil, &jsonDiagnostic{
+			return nil, []jsonDiagnostic{{
 				Category:   "syntax",
 				Code:       diagCodeSyntax,
 				ErrorName:  "SyntaxError",
 				Message:    pe.Message,
 				Source:     name,
 				SourceLine: pe.SourceLine,
-				Span: &jsonSpan{
-					StartLine:   pe.Span.Start.Line,
-					StartColumn: pe.Span.Start.Column,
-					EndLine:     pe.Span.End.Line,
-					EndColumn:   pe.Span.End.Column,
-					StartOffset: pe.Span.Start.Offset,
-					EndOffset:   pe.Span.End.Offset,
-				},
-			}
+				Span:       migrateSpanToJSON(&pe.Span),
+				Hint:       migrateParseErrorHint(pe),
+			}}
 		}
-		return nil, &jsonDiagnostic{
+		return nil, []jsonDiagnostic{{
 			Category:  "syntax",
 			Code:      diagCodeSyntax,
 			ErrorName: "SyntaxError",
 			Message:   err.Error(),
 			Source:    name,
-		}
+			Hint:      "Fix the standard JavaScript syntax error and re-run 'coldmoon migrate --check'.",
+		}}
 	}
 
+	var outDiags []jsonDiagnostic
 	if !opts.noVerify {
 		src := coldmoon.Source{
 			Text:   res.Code,
@@ -587,12 +644,29 @@ func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migra
 			Kind:   kind,
 			Syntax: coldmoon.SyntaxJS,
 		}
-		if diags := coldmoon.CheckSourceDiagnostics(src, nil); len(diags) > 0 {
-			d := fromColdmoonDiagnostic(diags[0], coldmoon.SyntaxJS)
-			return res, &d
+		for _, cd := range coldmoon.CheckSourceDiagnostics(src, nil) {
+			outDiags = append(outDiags, fromColdmoonDiagnostic(cd, coldmoon.SyntaxJS))
 		}
 	}
-	return res, nil
+	if opts.strict {
+		for _, warn := range res.Warnings {
+			src := warn.Source
+			if src == "" {
+				src = name
+			}
+			outDiags = append(outDiags, jsonDiagnostic{
+				Category:   "migrate",
+				Code:       diagCodeMigrateWarning,
+				ErrorName:  warn.Code,
+				Message:    warn.Message,
+				Source:     src,
+				SourceLine: warn.SourceLine,
+				Span:       migrateSpanToJSON(warn.Span),
+				Hint:       warn.Hint,
+			})
+		}
+	}
+	return res, outDiags
 }
 
 func emitMigrateFailure(invocation Invocation, opts migrateOptions, diags []jsonDiagnostic, report *jsonMigrationReport) int {
@@ -607,15 +681,11 @@ func emitMigrateFailure(invocation Invocation, opts migrateOptions, diags []json
 		})
 		return 1
 	}
+	if report != nil && !opts.strict {
+		printMigrateWarningsText(invocation.Stderr, report.Warnings)
+	}
 	for _, d := range diags {
-		if d.Span != nil {
-			fmt.Fprintf(invocation.Stderr, "%s:%d:%d: %s: %s\n", d.Source, d.Span.StartLine, d.Span.StartColumn, d.ErrorName, d.Message)
-			if d.SourceLine != "" {
-				fmt.Fprintf(invocation.Stderr, "  %d | %s\n", d.Span.StartLine, d.SourceLine)
-			}
-		} else {
-			fmt.Fprintf(invocation.Stderr, "%s: %s: %s\n", d.Source, d.ErrorName, d.Message)
-		}
+		renderJSONDiagnosticText(invocation.Stderr, d)
 	}
 	return 1
 }
@@ -624,8 +694,18 @@ func printMigrateWarningsText(w io.Writer, warnings []migrate.Warning) {
 	for _, warn := range warnings {
 		if warn.Span != nil {
 			fmt.Fprintf(w, "%s:%d:%d: warning [%s]: %s\n", warn.Source, warn.Span.Start.Line, warn.Span.Start.Column, warn.Code, warn.Message)
+			if warn.SourceLine != "" {
+				lineLabel := fmt.Sprintf("%d", warn.Span.Start.Line)
+				fmt.Fprintf(w, "  %s | %s\n", lineLabel, warn.SourceLine)
+				indent := strings.Repeat(" ", len(lineLabel)+3)
+				caretPadding := strings.Repeat(" ", max(warn.Span.Start.Column-1, 0))
+				fmt.Fprintf(w, "%s| %s^\n", indent, caretPadding)
+			}
 		} else {
 			fmt.Fprintf(w, "%s: warning [%s]: %s\n", warn.Source, warn.Code, warn.Message)
+		}
+		if warn.Hint != "" {
+			fmt.Fprintf(w, "  hint: %s\n", warn.Hint)
 		}
 	}
 }

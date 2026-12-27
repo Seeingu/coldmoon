@@ -71,3 +71,11 @@ func CompletionFrom[T any, U any](a Completion[T], other Completion[U]) Completi
 }
 
 type CompletionValue = Completion[Value]
+
+// ThrowCompletion wraps a JavaScript value as an abrupt throw completion.
+func ThrowCompletion(err Value) CompletionValue {
+	return CompletionValue{
+		t:   CompletionTypeThrow,
+		err: err,
+	}
+}

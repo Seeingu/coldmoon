@@ -632,10 +632,12 @@ func (p *Parser) exportSpecifierList() (s *ExportsList, ok bool) {
 }
 
 func (p *Parser) exportSpecifier() (s *ExportSpecifier, ok bool) {
+	nameStart := p.tokenizer.CurrentStartIndex()
 	name, ok := p.moduleExportName()
 	if !ok {
 		return
 	}
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var alias *ModuleExportName
 	if p.matchContextualKeyword("as") {
 		alias, ok = p.moduleExportName()
@@ -643,10 +645,14 @@ func (p *Parser) exportSpecifier() (s *ExportSpecifier, ok bool) {
 			return
 		}
 	}
-	return &ExportSpecifier{
+	spec := &ExportSpecifier{
 		Name:  name,
 		Alias: alias,
-	}, true
+	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordNameSpan(spec, nameStart, nameEnd)
+	}
+	return spec, true
 }
 
 func (p *Parser) importDeclaration() ModuleItem {
@@ -681,11 +687,14 @@ func (p *Parser) importDeclaration() ModuleItem {
 			p.mustMatchContextualKeyword("as")
 			nsStart := p.tokenizer.CurrentStartIndex()
 			ns := string(p.bindingIdentifier())
-			specs = append(specs, &tsTypeImportSpecifier{
+			nsEnd := p.tokenizer.PreviousToken.EndIndex
+			spec := &tsTypeImportSpecifier{
 				LocalName:   ns,
 				IsNamespace: true,
-				Span:        tsSpan{Start: nsStart, End: p.tokenizer.PreviousToken.EndIndex},
-			})
+				Span:        tsSpan{Start: nsStart, End: nsEnd},
+			}
+			p.typeInfo.recordNameSpan(spec, nsStart, nsEnd)
+			specs = append(specs, spec)
 		case p.tokenizer.CurrentToken.Type == TLeftBrace:
 			valList, inlineTypes := p.importsListTS()
 			for _, item := range valList.Items {
@@ -694,25 +703,34 @@ func (p *Parser) importDeclaration() ModuleItem {
 					imported = item.ModuleExportName.StringValue()
 				}
 				span, _ := p.typeInfo.spanOf(item)
-				specs = append(specs, &tsTypeImportSpecifier{
+				nameSpan, ok := p.typeInfo.nameSpanOf(item)
+				if !ok {
+					nameSpan = span
+				}
+				spec := &tsTypeImportSpecifier{
 					ImportedName: imported,
 					LocalName:    string(item.ImportedBinding),
 					Span:         span,
-				})
+				}
+				p.typeInfo.recordNameSpan(spec, nameSpan.Start, nameSpan.End)
+				specs = append(specs, spec)
 			}
 			specs = append(specs, inlineTypes...)
 		default:
 			defStart := p.tokenizer.CurrentStartIndex()
 			defName := string(p.bindingIdentifier())
+			defEnd := p.tokenizer.PreviousToken.EndIndex
 			if p.tokenizer.CurrentToken.Type == TComma {
 				panic(p.earlyError("a type-only import can specify a default import or named bindings, but not both"))
 			}
-			specs = append(specs, &tsTypeImportSpecifier{
+			spec := &tsTypeImportSpecifier{
 				ImportedName: "default",
 				LocalName:    defName,
 				IsDefault:    true,
-				Span:         tsSpan{Start: defStart, End: p.tokenizer.PreviousToken.EndIndex},
-			})
+				Span:         tsSpan{Start: defStart, End: defEnd},
+			}
+			p.typeInfo.recordNameSpan(spec, defStart, defEnd)
+			specs = append(specs, spec)
 		}
 		p.mustMatchContextualKeyword("from")
 		moduleSpecifier := p.stringLiteral()
@@ -848,16 +866,24 @@ func (p *Parser) importsListTS() (*ImportsList, []*tsTypeImportSpecifier) {
 }
 
 func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
+	nameStart := p.tokenizer.CurrentStartIndex()
 	name, ok := p.moduleExportName()
 	if !ok {
 		return
 	}
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	if p.matchContextualKeyword("as") {
+		aliasStart := p.tokenizer.CurrentStartIndex()
 		alias := p.bindingIdentifier()
-		return &ImportSpecifier{
+		aliasEnd := p.tokenizer.PreviousToken.EndIndex
+		spec := &ImportSpecifier{
 			ModuleExportName: name,
 			ImportedBinding:  alias,
-		}, true
+		}
+		if p.typeInfo != nil {
+			p.typeInfo.recordNameSpan(spec, aliasStart, aliasEnd)
+		}
+		return spec, true
 	}
 	if name.StringLiteral != nil {
 		panic(p.parseFailure("importSpecifier: string export name requires 'as' binding"))
@@ -866,9 +892,13 @@ func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
 		panic(p.parseFailure("importSpecifier: reserved word requires 'as' binding"))
 	}
 	p.checkContextualIdentifierAllowed(string(name.IdentifierName))
-	return &ImportSpecifier{
+	spec := &ImportSpecifier{
 		ImportedBinding: name.IdentifierName,
-	}, true
+	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordNameSpan(spec, nameStart, nameEnd)
+	}
+	return spec, true
 }
 
 // MARK: - ParserContext
@@ -1477,7 +1507,9 @@ func (p *Parser) formalParameters() *FormalParameters {
 func (p *Parser) functionDeclaration() *FunctionDeclaration {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TFunction)
+	nameStart := p.tokenizer.CurrentStartIndex()
 	identifier := p.bindingIdentifier()
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -1522,6 +1554,7 @@ func (p *Parser) functionDeclaration() *FunctionDeclaration {
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
 		p.typeInfo.Functions[decl] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -1627,9 +1660,12 @@ func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 	p.noLineTerminatorHere()
 	p.tokenizer.MustMatch(TFunction)
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	p.withAsyncGeneratorScope(true, false, func() {
 		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
+			nameStart = p.tokenizer.CurrentStartIndex()
 			identifier = p.bindingIdentifier()
+			nameEnd = p.tokenizer.PreviousToken.EndIndex
 		}
 	})
 	var typeParams []*tsTypeParamDecl
@@ -1663,6 +1699,9 @@ func (p *Parser) asyncFunctionExpression() *AsyncFunctionExpression {
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(fn, nameStart, nameEnd)
+		}
 		p.typeInfo.Functions[fn] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -1681,9 +1720,12 @@ func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpr
 	p.tokenizer.MustMatch(TFunction)
 	p.tokenizer.MustMatch(TStar)
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	p.withAsyncGeneratorScope(true, true, func() {
 		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
+			nameStart = p.tokenizer.CurrentStartIndex()
 			identifier = p.bindingIdentifier()
+			nameEnd = p.tokenizer.PreviousToken.EndIndex
 		}
 	})
 	var typeParams []*tsTypeParamDecl
@@ -1717,6 +1759,9 @@ func (p *Parser) asyncGeneratorExpression() *PrimaryExpressionAsyncGeneratorExpr
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(fn, nameStart, nameEnd)
+		}
 		p.typeInfo.Functions[fn] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -1733,9 +1778,12 @@ func (p *Parser) generatorExpression() *GeneratorExpression {
 	p.tokenizer.MustMatch(TFunction)
 	p.tokenizer.MustMatch(TStar)
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	p.withAsyncGeneratorScope(false, true, func() {
 		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
+			nameStart = p.tokenizer.CurrentStartIndex()
 			identifier = p.bindingIdentifier()
+			nameEnd = p.tokenizer.PreviousToken.EndIndex
 		}
 	})
 	var typeParams []*tsTypeParamDecl
@@ -1769,6 +1817,9 @@ func (p *Parser) generatorExpression() *GeneratorExpression {
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(fn, nameStart, nameEnd)
+		}
 		p.typeInfo.Functions[fn] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -1784,13 +1835,16 @@ func (p *Parser) functionExpression() *FunctionExpression {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TFunction)
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	var typeParams []*tsTypeParamDecl
 	var params *FormalParameters
 	var paramMetas []*tsParamMeta
 	var thisType tsTypeNode
 	p.withAsyncGeneratorScope(false, false, func() {
 		if isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) {
+			nameStart = p.tokenizer.CurrentStartIndex()
 			identifier = p.bindingIdentifier()
+			nameEnd = p.tokenizer.PreviousToken.EndIndex
 		}
 		if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
 			typeParams = p.parseTSTypeParameters()
@@ -1817,6 +1871,9 @@ func (p *Parser) functionExpression() *FunctionExpression {
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(fn, startOffset, endIndex)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(fn, nameStart, nameEnd)
+		}
 		p.typeInfo.Functions[fn] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -1845,9 +1902,12 @@ func (p *Parser) classDeclarationWithAbstract(isAbstract bool, allowAnonymous bo
 	}
 	p.tokenizer.MustMatch(TClass)
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	if !allowAnonymous || (isBindingIdentifierToken(p.tokenizer.CurrentToken.Type) &&
 		(!p.allowTypes || (!p.isContextualKeyword("extends") && !p.isContextualKeyword("implements")))) {
+		nameStart = p.tokenizer.CurrentStartIndex()
 		identifier = p.bindingIdentifier()
+		nameEnd = p.tokenizer.PreviousToken.EndIndex
 	}
 	var meta *tsClassMeta
 	if p.allowTypes {
@@ -1870,6 +1930,9 @@ func (p *Parser) classDeclarationWithAbstract(isAbstract bool, allowAnonymous bo
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(decl, startIndex, endIndex)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
+		}
 		if meta != nil {
 			meta.Span = tsSpan{Start: startIndex, End: endIndex}
 			p.typeInfo.Classes[decl] = meta
@@ -2035,6 +2098,11 @@ func (p *Parser) classElementTS(meta *tsClassMeta) ClassElement {
 		}
 		if p.typeInfo != nil {
 			p.recordSpan(elem, elemStart)
+			if res.def != nil {
+				if ns, ok := p.typeInfo.nameSpanOf(res.def); ok {
+					p.typeInfo.recordNameSpan(elem, ns.Start, ns.End)
+				}
+			}
 			if meta != nil {
 				meta.Members[elem] = &tsClassMemberMeta{
 					Accessibility: mods.accessibility,
@@ -2072,10 +2140,12 @@ func (p *Parser) classElementTS(meta *tsClassMeta) ClassElement {
 }
 
 func (p *Parser) fieldDefinitionTS(mods tsClassMemberModifiers, elemStart int) (*FieldDefinition, *tsClassMemberMeta, *tsErasedClassMember) {
+	propNameStart := p.tokenizer.CurrentStartIndex()
 	propertyName, ok := p.classElementName()
 	if !ok {
 		panic(p.parseFailure("class field requires a property name"))
 	}
+	propNameEnd := p.tokenizer.PreviousToken.EndIndex
 	optional := p.tokenizer.Match(TQuestion)
 	definite := !optional && p.tokenizer.Match(TNot)
 	var fieldType tsTypeNode
@@ -2114,6 +2184,9 @@ func (p *Parser) fieldDefinitionTS(mods tsClassMemberModifiers, elemStart int) (
 	field := &FieldDefinition{
 		PropertyName: propertyName,
 		Initializer:  initializer,
+	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordNameSpan(field, propNameStart, propNameEnd)
 	}
 	memberMeta := &tsClassMemberMeta{
 		Accessibility: mods.accessibility,
@@ -2255,6 +2328,7 @@ func (p *Parser) bindingList() *BindingList {
 func (p *Parser) lexicalBinding() *LexicalBinding {
 	start := p.tokenizer.CurrentStartIndex()
 	var identifier IdentifierName
+	var nameStart, nameEnd int
 	var pattern *BindingPattern
 	var definite bool
 	var ann tsTypeNode
@@ -2264,7 +2338,9 @@ func (p *Parser) lexicalBinding() *LexicalBinding {
 			ann = p.parseTSType()
 		}
 	} else {
+		nameStart = p.tokenizer.CurrentStartIndex()
 		identifier = p.bindingIdentifier()
+		nameEnd = p.tokenizer.PreviousToken.EndIndex
 		if p.allowTypes {
 			if p.tokenizer.CurrentToken.Type == TNot && p.tokenizer.NextToken.Type == TColon {
 				p.tokenizer.Next()
@@ -2293,6 +2369,9 @@ func (p *Parser) lexicalBinding() *LexicalBinding {
 	}
 	if p.typeInfo != nil {
 		p.recordSpan(binding, start)
+		if identifier != "" {
+			p.typeInfo.recordNameSpan(binding, nameStart, nameEnd)
+		}
 		if ann != nil || definite {
 			p.typeInfo.Bindings[binding] = &tsBindingMeta{
 				Type:     ann,
@@ -2349,7 +2428,9 @@ func (p *Parser) hoistableDeclaration() DeclarationHoistable {
 }
 
 func (p *Parser) asyncFunctionDeclaration(startOffset int) *AsyncFunctionDeclaration {
+	nameStart := p.tokenizer.CurrentStartIndex()
 	identifier := p.bindingIdentifier()
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -2396,6 +2477,7 @@ func (p *Parser) asyncFunctionDeclaration(startOffset int) *AsyncFunctionDeclara
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
 		p.typeInfo.Functions[decl] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -2409,7 +2491,9 @@ func (p *Parser) asyncFunctionDeclaration(startOffset int) *AsyncFunctionDeclara
 
 func (p *Parser) asyncGeneratorDeclaration(startOffset int) *AsyncGeneratorDeclaration {
 	p.tokenizer.MustMatch(TStar)
+	nameStart := p.tokenizer.CurrentStartIndex()
 	identifier := p.bindingIdentifier()
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -2457,6 +2541,7 @@ func (p *Parser) asyncGeneratorDeclaration(startOffset int) *AsyncGeneratorDecla
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
 		p.typeInfo.Functions[decl] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -2472,7 +2557,9 @@ func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
 	startOffset := p.tokenizer.CurrentStartIndex()
 	p.tokenizer.MustMatch(TFunction)
 	p.tokenizer.MustMatch(TStar)
+	nameStart := p.tokenizer.CurrentStartIndex()
 	identifier := p.bindingIdentifier()
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.allowTypes && p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -2519,6 +2606,7 @@ func (p *Parser) generatorDeclaration() *GeneratorDeclaration {
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(decl, startOffset, endIndex)
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
 		p.typeInfo.Functions[decl] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -3834,10 +3922,15 @@ func (p *Parser) identifierReference() *IdentifierReference {
 	}
 	p.checkContextualIdentifierAllowed(t.Value)
 	name := t.Value
+	start, end := t.StartIndex, t.EndIndex
 	p.tokenizer.Next()
-	return &IdentifierReference{
+	ref := &IdentifierReference{
 		Identifier: IdentifierName(name),
 	}
+	if p.typeInfo != nil {
+		p.typeInfo.recordSpan(ref, start, end)
+	}
+	return ref
 }
 
 // Most AST declarations store the StringValue of BindingIdentifier directly
@@ -4159,7 +4252,9 @@ func (p *Parser) methodDefinitionTS(
 		}
 	}
 	var propertyName PropertyName
+	var propNameStart, propNameEnd int
 	var ok bool
+	propNameStart = p.tokenizer.CurrentStartIndex()
 	if privateNamesAllowed {
 		propertyName, ok = p.classElementName()
 	} else {
@@ -4168,6 +4263,7 @@ func (p *Parser) methodDefinitionTS(
 	if !ok {
 		panic(p.parseFailure("methodDefinition: expected property name"))
 	}
+	propNameEnd = p.tokenizer.PreviousToken.EndIndex
 	if methodType == MethodDefinitionTypeNil && ok {
 		literal, isLit := propertyName.(LiteralPropertyName)
 		curType := p.tokenizer.CurrentToken.Type
@@ -4327,6 +4423,7 @@ func (p *Parser) methodDefinitionTS(
 	}
 	if p.typeInfo != nil {
 		p.typeInfo.recordSpan(def, elemStart, endIndex)
+		p.typeInfo.recordNameSpan(def, propNameStart, propNameEnd)
 		p.typeInfo.Functions[def] = &tsFunctionMeta{
 			TypeParams: typeParams,
 			ThisType:   thisType,
@@ -4386,11 +4483,15 @@ func (p *Parser) propertyDefinition() PropertyDefinition {
 		if p.tokenizer.Match(TEquals) {
 			initializer = p.expression(accept)
 		}
+		ref := &IdentifierReference{
+			Identifier: identifier.Identifier,
+		}
 		prop := &PropertyDefinitionIdentifierReference{
-			IdentifierReference: &IdentifierReference{
-				Identifier: identifier.Identifier,
-			},
-			Initializer: initializer,
+			IdentifierReference: ref,
+			Initializer:         initializer,
+		}
+		if p.typeInfo != nil {
+			p.typeInfo.recordSpan(ref, propStart, propStart+len([]rune(identifier.Identifier)))
 		}
 		p.recordSpan(prop, propStart)
 		return prop

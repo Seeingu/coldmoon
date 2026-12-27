@@ -1,0 +1,18 @@
+export declare function fromString(text: string): Uint8Array;
+export declare function toString(data: Uint8Array): string;
+export declare function concat(...chunks: Uint8Array[]): Uint8Array;
+export declare function equal(a: Uint8Array, b: Uint8Array): boolean;
+export declare function compare(a: Uint8Array, b: Uint8Array): number;
+export declare function indexOf(data: Uint8Array, sub: Uint8Array): number;
+export declare function lastIndexOf(data: Uint8Array, sub: Uint8Array): number;
+export declare function contains(data: Uint8Array, sub: Uint8Array): boolean;
+export declare function startsWith(data: Uint8Array, prefix: Uint8Array): boolean;
+export declare function endsWith(data: Uint8Array, suffix: Uint8Array): boolean;
+export declare function split(data: Uint8Array, sep: Uint8Array): Uint8Array[];
+export declare function join(parts: Uint8Array[], sep: Uint8Array): Uint8Array;
+export declare function clone(data: Uint8Array): Uint8Array;
+export declare function repeat(data: Uint8Array, count: number): Uint8Array;
+export declare function trim(data: Uint8Array, cutset: string): Uint8Array;
+export declare function trimSpace(data: Uint8Array): Uint8Array;
+export declare function fill(length: number, value?: number): Uint8Array;
+export declare function copy(dst: Uint8Array, src: Uint8Array, offset?: number): number;

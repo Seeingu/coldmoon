@@ -22,9 +22,15 @@ Usage:
   coldmoon [options] [file|-] [arguments...]
   coldmoon -e <code> [arguments...]
   coldmoon -p <code> [arguments...]
+  coldmoon check [options] [path...]
+  coldmoon test [options] [path...]
+  coldmoon nav <symbols|def|refs> [options] [path...]
   coldmoon migrate [options] [path|-]
 
 Subcommands:
+  check                         Syntax-check JS and type-check TS files or directories
+  test                          Discover and run std:testing test files in isolated Realms
+  nav                           Query symbols, definitions, and references in scoped files
   migrate                       Migrate standard JavaScript to Coldmoon strict JavaScript
 
 Options:
@@ -61,10 +67,33 @@ type Invocation struct {
 // Run executes a Coldmoon command and returns its process exit code without
 // terminating the caller. main is responsible for passing the result to
 // os.Exit.
+func subcommandName(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	candidate := args[0]
+	if candidate == "--json" && len(args) > 1 {
+		candidate = args[1]
+	}
+	switch candidate {
+	case "migrate", "check", "test", "nav":
+		return candidate
+	default:
+		return ""
+	}
+}
+
 func Run(invocation Invocation) int {
 	invocation = normalizeInvocation(invocation)
-	if isMigrateCommand(invocation.Argv[1:]) {
+	switch subcommandName(invocation.Argv[1:]) {
+	case "migrate":
 		return runMigrate(invocation)
+	case "check":
+		return runCheck(invocation)
+	case "test":
+		return runTest(invocation)
+	case "nav":
+		return runNav(invocation)
 	}
 	options, err := parseOptions(invocation.Argv[1:])
 	if err != nil {
@@ -422,9 +451,11 @@ func newTerminalRealm(invocation Invocation, argv []string) (*coldmoon.Realm, *r
 	coldmoon.InitializeHostDefinedRealm(agent, nil)
 	realm := agent.CurrentRealm()
 	runtime.RegisterTerminalRuntimeWithOptions(realm, runtime.TerminalOptions{
+		Stdin:  invocation.Stdin,
 		Stdout: invocation.Stdout,
 		Stderr: invocation.Stderr,
 		Argv:   argv,
+		Cwd:    invocation.Cwd,
 	})
 	return realm, tracker
 }

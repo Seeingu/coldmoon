@@ -1,0 +1,4 @@
+sorted: v0.9.1,1.0.0-alpha,1.0.0-beta,1.0.0,2.0.0
+cmp: -1
+bad: true
+nullType: object

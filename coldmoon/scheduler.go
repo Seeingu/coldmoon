@@ -60,6 +60,11 @@ func NewScheduler(agent *Agent, clock Clock) *Scheduler {
 	}
 }
 
+// Now returns the scheduler's current time from its configured Clock.
+func (s *Scheduler) Now() time.Time {
+	return s.clock.Now()
+}
+
 // EnqueuePromiseJob appends a promise job to the FIFO microtask queue.
 func (s *Scheduler) EnqueuePromiseJob(job *Job, realm *Realm) {
 	s.mu.Lock()

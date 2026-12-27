@@ -198,3 +198,68 @@ func TestJSModeRemainsStrictAndRejectsTypeScriptSyntax(t *testing.T) {
 		}
 	}
 }
+
+func TestTSStdRegressionFixes(t *testing.T) {
+	cases := []struct {
+		name string
+		code string
+	}{
+		{
+			name: "generic cache key isolation across distinct type params",
+			code: `
+interface Ok<T> { readonly ok: true; readonly value: T }
+interface Err<E> { readonly ok: false; readonly error: E }
+type Result<T, E> = Ok<T> | Err<E>;
+function wrap<T>(v: T): Ok<T> { return { ok: true, value: v }; }
+function mapR<T, U, E>(r: Result<T, E>, fn: (v: T) => U): Result<U, E> {
+  if (r.ok) {
+    return wrap(fn(r.value));
+  }
+  return r;
+}
+const out = mapR({ ok: true, value: 21 } as Result<number, string>, (n) => n * 2);
+if (out.ok) { const x: number = out.value; }`,
+		},
+		{
+			name: "recursive generic class does not overflow checker",
+			code: `
+class Box<T> {
+  value: T;
+  constructor(value: T) { this.value = value; }
+  pair(): Box<[number, T]> { return new Box<[number, T]>([1, this.value]); }
+}
+const b: Box<string> = new Box("hi");
+const p: Box<[number, string]> = b.pair();`,
+		},
+		{
+			name: "optional constructor parameter allows undefined",
+			code: `
+class Opt {
+  items: number[];
+  constructor(items?: Iterable<number>) {
+    this.items = [];
+    if (items !== undefined) {
+      for (const x of items) { this.items.push(x); }
+    }
+  }
+}`,
+		},
+		{
+			name: "Map and Set constructors accept arrays and iterables",
+			code: `
+const m1 = new Map([["k", 5]]);
+const s1 = new Set([1, 2, 3]);
+const s2 = new Set(s1);
+const m2 = new Map(m1.entries());`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			diags := CheckSourceDiagnostics(Source{Text: tc.code, Name: "reg.ts", Kind: SourceScript, Syntax: SyntaxTS}, nil)
+			if len(diags) > 0 {
+				t.Fatalf("unexpected diagnostics: %v", diags[0])
+			}
+		})
+	}
+}

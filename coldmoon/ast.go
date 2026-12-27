@@ -1816,6 +1816,70 @@ func (i *ExpressionImportCall) String() string {
 	return "import(" + i.Expression.String() + ")"
 }
 
+// Evaluation implements dynamic import() (ECMAScript 13.3.10.1).
+func (i *ExpressionImportCall) Evaluation(vm *VM) (co CompletionValue) {
+	agent := vm.agent
+	realm := agent.CurrentRealm()
+
+	var referrer ImportedModuleReferrer
+	var hostDefined HostDefined
+	switch active := agent.GetActiveScriptOrModule().(type) {
+	case *ScriptRecord:
+		referrer = ImportedModuleReferrer{Script: active}
+		if active.HostDefined != nil {
+			hostDefined = *active.HostDefined
+		}
+	case *SourceTextModule:
+		referrer = ImportedModuleReferrer{Module: active}
+		hostDefined = active.HostDefined
+	default:
+		referrer = ImportedModuleReferrer{Realm: realm}
+	}
+
+	capability := NewPromiseCapability(agent, realm.Intrinsics.Promise.ToValue())
+
+	argVal, _, isAbrupt, rt := vm.EvalAndGetValue(i.Expression, co)
+	if isAbrupt {
+		capability.Reject.Call(UndefinedValue, []Value{rt.Error()})
+		return capability.Promise.ToValue().ToCompletion()
+	}
+
+	if argVal == nil {
+		argVal = UndefinedValue
+	}
+	if _, isSym := argVal.(*SymbolValue); isSym {
+		errVal := agent.ThrowTypeError("cannot convert a Symbol value to a string")
+		capability.Reject.Call(UndefinedValue, []Value{errVal})
+		return capability.Promise.ToValue().ToCompletion()
+	}
+	specifier := string(argVal.ToString())
+
+	loadResult := loadDynamicModule(agent, referrer, specifier, hostDefined)
+	FinishLoadingImportedModule(agent, referrer, specifier, capability.ToImportedModulePayload(), loadResult)
+	return capability.Promise.ToValue().ToCompletion()
+}
+
+// loadDynamicModule translates expected parser failures from dynamic import()
+// into abrupt SyntaxError completions so callers receive a rejected Promise.
+// Non-language panics remain fatal.
+func loadDynamicModule(
+	agent *Agent,
+	referrer ImportedModuleReferrer,
+	specifier string,
+	hostDefined HostDefined,
+) (co CompletionModule) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			failure, ok := recovered.(*parseFailure)
+			if !ok {
+				panic(recovered)
+			}
+			co = co.ThrowError(agent, SyntaxError, failure.message)
+		}
+	}()
+	return agent.ModuleGraph.Load(referrer, specifier, hostDefined)
+}
+
 // MARK: - OptionalExpression
 
 // OptionalExpression [Yield, Await] :

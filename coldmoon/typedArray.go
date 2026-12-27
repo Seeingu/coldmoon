@@ -1059,6 +1059,94 @@ func TypedArrayElementType(O *TypedArrayObject) TypedArrayName {
 	return O.TypedArrayName
 }
 
+// NewUint8ArrayFromBytes creates a new Uint8Array in realm populated with a
+// copy of data.
+func NewUint8ArrayFromBytes(realm *Realm, data []byte) *TypedArrayObject {
+	ta := TypedArrayCreate(realm.Agent, TypedArrayNameUint8, realm.Intrinsics.Uint8ArrayPrototype)
+	AllocateTypedArrayBuffer(realm.Agent, ta, JSInt(len(data)))
+	if len(data) > 0 {
+		ta.ViewedArrayBuffer.Data().Set(0, data)
+	}
+	return ta
+}
+
+// BytesFromValue extracts a copy of the underlying bytes from a TypedArray,
+// DataView, ArrayBuffer, or SharedArrayBuffer value. It returns (nil, false)
+// for other values or detached/out-of-bounds buffers.
+func BytesFromValue(value Value) ([]byte, bool) {
+	if value == nil {
+		return nil, false
+	}
+	obj, ok := value.GetObject()
+	if !ok {
+		return nil, false
+	}
+	switch v := obj.Ref().(type) {
+	case *TypedArrayObject:
+		if v.ViewedArrayBuffer == nil || IsDetachedBuffer(v.ViewedArrayBuffer) {
+			return nil, false
+		}
+		record := MakeTypedArrayWithBufferWitnessRecord(v, SeqCst)
+		if IsTypedArrayOutOfBounds(record) {
+			return nil, false
+		}
+		byteLen := TypedArrayByteLength(record)
+		if byteLen == 0 {
+			return []byte{}, true
+		}
+		return v.ViewedArrayBuffer.Data().Slice(v.ByteOffset, v.ByteOffset+byteLen), true
+	case *DataView:
+		if v.ViewedArrayBuffer == nil || IsDetachedBuffer(v.ViewedArrayBuffer) {
+			return nil, false
+		}
+		bufLen := v.ViewedArrayBuffer.ByteLength()
+		if v.ByteOffset > bufLen {
+			return nil, false
+		}
+		var byteLen JSInt
+		if v.ByteLength != nil && !v.ByteLength.Auto {
+			byteLen = v.ByteLength.Value
+			if v.ByteOffset+byteLen > bufLen {
+				return nil, false
+			}
+		} else {
+			byteLen = bufLen - v.ByteOffset
+		}
+		if byteLen == 0 {
+			return []byte{}, true
+		}
+		return v.ViewedArrayBuffer.Data().Slice(v.ByteOffset, v.ByteOffset+byteLen), true
+	case *ArrayBufferLike:
+		if IsDetachedBuffer(v) {
+			return nil, false
+		}
+		byteLen := v.ByteLength()
+		if byteLen == 0 {
+			return []byte{}, true
+		}
+		return v.Data().Slice(0, byteLen), true
+	case *ArrayBufferObject:
+		if v.ArrayBufferDetachKey != nil || v.ArrayBufferData == nil {
+			return nil, false
+		}
+		if v.ArrayBufferByteLength == 0 {
+			return []byte{}, true
+		}
+		return v.ArrayBufferData.Slice(0, v.ArrayBufferByteLength), true
+	case *SharedArrayBufferObject:
+		if v.ArrayBufferData == nil {
+			return nil, false
+		}
+		byteLen := JSInt(v.ArrayBufferByteLength.Load())
+		if byteLen == 0 {
+			return []byte{}, true
+		}
+		return v.ArrayBufferData.Slice(0, byteLen), true
+	default:
+		return nil, false
+	}
+}
+
 func getTypedArraySizeFromName(name TypedArrayName) JSInt {
 	switch name {
 	case TypedArrayNameInt8:

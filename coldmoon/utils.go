@@ -1,5 +1,9 @@
 package coldmoon
 
+import "sync"
+
+var initConstantsOnce sync.Once
+
 // DefineBuiltinFunction installs a host-provided built-in function using the
 // same descriptor attributes as engine intrinsics. This exported adapter is
 // intentionally kept for host packages such as runtime; code inside coldmoon
@@ -12,6 +16,23 @@ func DefineBuiltinFunction(
 	length JSInt,
 ) {
 	object.Ref().defineBuiltinFunction(realm, name, fn, length)
+}
+
+// NewBuiltinFunction constructs a standalone host-provided built-in function
+// bound to realm without attaching it to an object.
+func NewBuiltinFunction(realm *Realm, name string, length JSInt, behavior BehaviorFn) *BuiltinFunction {
+	return CreateBuiltinFunction(realm.Agent, behavior, length, CMString(name), builtinFunctionArgs{
+		realm: realm,
+	})
+}
+
+// NewBuiltinConstructor constructs a standalone host-provided built-in
+// constructor bound to realm.
+func NewBuiltinConstructor(realm *Realm, name string, length JSInt, behavior BehaviorFn) *BuiltinFunction {
+	return CreateBuiltinFunction(realm.Agent, behavior, length, CMString(name), builtinFunctionArgs{
+		realm:         realm,
+		isConstructor: true,
+	})
 }
 
 func IsUndefinedOrNil(v Value) bool {
@@ -37,8 +58,10 @@ func BindPrototypeAndConstructor(proto ObjectType, constructor ObjectType) {
 
 // InitializeConstants initializes static constants
 func InitializeConstants() {
-	FalseValue.Value = NewBaseValue(FalseValue)
-	TrueValue.Value = NewBaseValue(TrueValue)
-	UndefinedValue.Value = NewBaseValue(UndefinedValue)
-	NullValue.Value = NewBaseValue(NullValue)
+	initConstantsOnce.Do(func() {
+		FalseValue.Value = NewBaseValue(FalseValue)
+		TrueValue.Value = NewBaseValue(TrueValue)
+		UndefinedValue.Value = NewBaseValue(UndefinedValue)
+		NullValue.Value = NewBaseValue(NullValue)
+	})
 }

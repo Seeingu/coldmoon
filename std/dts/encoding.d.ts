@@ -1,0 +1,11 @@
+export declare function base64Encode(data: string | Uint8Array): string;
+export declare function base64Decode(data: string): Uint8Array;
+export declare function base64UrlEncode(data: string | Uint8Array): string;
+export declare function base64UrlDecode(data: string): Uint8Array;
+export declare function hexEncode(data: string | Uint8Array): string;
+export declare function hexDecode(data: string): Uint8Array;
+export declare function utf8Encode(text: string): Uint8Array;
+export declare function utf8Decode(data: Uint8Array): string;
+export declare function jsonParse(text: string): unknown;
+export declare function jsonStringify(value: unknown): string;
+export declare function jsonPretty(value: unknown, indent?: string): string;

@@ -214,7 +214,9 @@ func (p *Parser) isInlineTypeSpecifierModifier() bool {
 func (p *Parser) parseTSTypeAliasDeclaration(exported bool) {
 	start := p.tokenizer.CurrentStartIndex()
 	p.mustMatchContextualKeyword("type")
+	nameStart := p.tokenizer.CurrentStartIndex()
 	name := string(p.bindingIdentifier())
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -223,20 +225,24 @@ func (p *Parser) parseTSTypeAliasDeclaration(exported bool) {
 	aliased := p.parseTSType()
 	p.automaticSemicolonInsertion()
 	if scope := p.currentTSScope(); scope != nil {
-		scope.TypeAliases = append(scope.TypeAliases, &tsTypeAliasDecl{
+		decl := &tsTypeAliasDecl{
 			Name:       name,
 			TypeParams: typeParams,
 			Type:       aliased,
 			Exported:   exported,
 			Span:       tsSpan{Start: start, End: p.tokenizer.PreviousToken.EndIndex},
-		})
+		}
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
+		scope.TypeAliases = append(scope.TypeAliases, decl)
 	}
 }
 
 func (p *Parser) parseTSInterfaceDeclaration(exported bool) {
 	start := p.tokenizer.CurrentStartIndex()
 	p.mustMatchContextualKeyword("interface")
+	nameStart := p.tokenizer.CurrentStartIndex()
 	name := string(p.bindingIdentifier())
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	var typeParams []*tsTypeParamDecl
 	if p.tokenizer.CurrentToken.Type == TLessThan {
 		typeParams = p.parseTSTypeParameters()
@@ -253,14 +259,16 @@ func (p *Parser) parseTSInterfaceDeclaration(exported bool) {
 	}
 	members := p.parseTSObjectTypeMembers()
 	if scope := p.currentTSScope(); scope != nil {
-		scope.Interfaces = append(scope.Interfaces, &tsInterfaceDecl{
+		decl := &tsInterfaceDecl{
 			Name:       name,
 			TypeParams: typeParams,
 			Extends:    extendsRefs,
 			Members:    members,
 			Exported:   exported,
 			Span:       tsSpan{Start: start, End: p.tokenizer.PreviousToken.EndIndex},
-		})
+		}
+		p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
+		scope.Interfaces = append(scope.Interfaces, decl)
 	}
 }
 
@@ -271,7 +279,9 @@ func (p *Parser) parseTSEnumDeclaration(exported bool, isDeclare bool) *LexicalD
 		isConst = true
 	}
 	p.mustMatchContextualKeyword("enum")
+	nameStart := p.tokenizer.CurrentStartIndex()
 	name := p.bindingIdentifier()
+	nameEnd := p.tokenizer.PreviousToken.EndIndex
 	p.tokenizer.MustMatch(TLeftBrace)
 
 	var members []*EnumMember
@@ -340,7 +350,7 @@ func (p *Parser) parseTSEnumDeclaration(exported bool, isDeclare bool) *LexicalD
 	}
 
 	if scope := p.currentTSScope(); scope != nil {
-		scope.Enums = append(scope.Enums, &tsEnumDecl{
+		enumDecl := &tsEnumDecl{
 			Name:        string(name),
 			IsConst:     isConst,
 			IsDeclare:   isDeclare,
@@ -348,7 +358,12 @@ func (p *Parser) parseTSEnumDeclaration(exported bool, isDeclare bool) *LexicalD
 			Members:     members,
 			RuntimeDecl: runtimeDecl,
 			Span:        tsSpan{Start: start, End: end},
-		})
+		}
+		p.typeInfo.recordNameSpan(enumDecl, nameStart, nameEnd)
+		scope.Enums = append(scope.Enums, enumDecl)
+	}
+	if runtimeDecl != nil && p.typeInfo != nil {
+		p.typeInfo.recordNameSpan(runtimeDecl.BindingList.Items[0], nameStart, nameEnd)
 	}
 	return runtimeDecl
 }
@@ -377,18 +392,21 @@ func (p *Parser) parseTSDeclareDeclaration(exported bool) {
 		for {
 			bindStart := p.tokenizer.CurrentStartIndex()
 			name := string(p.bindingIdentifier())
+			nameEnd := p.tokenizer.PreviousToken.EndIndex
 			var ann tsTypeNode
 			if p.tokenizer.Match(TColon) {
 				ann = p.parseTSType()
 			}
 			if scope := p.currentTSScope(); scope != nil {
-				scope.AmbientValues = append(scope.AmbientValues, &tsAmbientValueDecl{
+				decl := &tsAmbientValueDecl{
 					Kind:     kind,
 					Name:     name,
 					Exported: exported,
 					Type:     ann,
 					Span:     tsSpan{Start: bindStart, End: p.tokenizer.PreviousToken.EndIndex},
-				})
+				}
+				p.typeInfo.recordNameSpan(decl, bindStart, nameEnd)
+				scope.AmbientValues = append(scope.AmbientValues, decl)
 			}
 			if !p.tokenizer.Match(TComma) {
 				break
@@ -400,17 +418,21 @@ func (p *Parser) parseTSDeclareDeclaration(exported bool) {
 		isAsync := p.matchContextualKeyword("async")
 		p.tokenizer.MustMatch(TFunction)
 		isGen := p.tokenizer.Match(TStar)
+		nameStart := p.tokenizer.CurrentStartIndex()
 		name := string(p.bindingIdentifier())
+		nameEnd := p.tokenizer.PreviousToken.EndIndex
 		sig := p.parseTSFunctionSignatureRest(name, isAsync, isGen, exported, start)
 		p.automaticSemicolonInsertion()
 		if scope := p.currentTSScope(); scope != nil {
-			scope.AmbientValues = append(scope.AmbientValues, &tsAmbientValueDecl{
+			decl := &tsAmbientValueDecl{
 				Kind:        tsAmbientFunction,
 				Name:        name,
 				Exported:    exported,
 				FunctionSig: sig,
 				Span:        sig.Span,
-			})
+			}
+			p.typeInfo.recordNameSpan(decl, nameStart, nameEnd)
+			scope.AmbientValues = append(scope.AmbientValues, decl)
 		}
 		return
 	case cur.Type == TClass || p.isTSAbstractClassStart():

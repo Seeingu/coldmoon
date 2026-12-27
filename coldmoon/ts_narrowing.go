@@ -45,6 +45,15 @@ func (c *tsChecker) narrowByCondition(cond Expression, env *tsTypeEnv) (thenEnv 
 			elseEnv.overrideValueType(name, narrowFalsy(b.Type))
 		}
 
+	case *MemberExpression:
+		if objName, propName, ok := extractSimpleMember(e); ok {
+			if b, found := env.lookupValue(objName); found {
+				thenT, elseT := narrowDiscriminatedUnionTruthy(b.Type, propName)
+				thenEnv.overrideValueType(objName, thenT)
+				elseEnv.overrideValueType(objName, elseT)
+			}
+		}
+
 	case *EqualityExpression:
 		negated := e.Operator == EqualityOperatorStrictNotEqual
 		c.narrowByEquality(e.Left, e.Right, negated, env, thenEnv, elseEnv)
@@ -461,6 +470,58 @@ func narrowDiscriminatedUnion(objType tsType, propName string, valType tsType) (
 		return obj, obj
 	}
 	return tsNever, obj
+}
+
+func narrowDiscriminatedUnionTruthy(t tsType, propName string) (thenT, elseT tsType) {
+	t = unwrapLazy(t)
+	if u, ok := t.(*tsUnion); ok {
+		var matchParts, missParts []tsType
+		for _, sub := range u.Types {
+			mt, xt := narrowDiscriminatedUnionTruthy(sub, propName)
+			if mt != tsNever {
+				matchParts = append(matchParts, mt)
+			}
+			if xt != tsNever {
+				missParts = append(missParts, xt)
+			}
+		}
+		if len(matchParts) > 0 {
+			thenT = makeUnion(matchParts...)
+		} else {
+			thenT = tsNever
+		}
+		if len(missParts) > 0 {
+			elseT = makeUnion(missParts...)
+		} else {
+			elseT = tsNever
+		}
+		return thenT, elseT
+	}
+	obj, ok := t.(*tsObject)
+	if !ok {
+		return t, t
+	}
+	prop := obj.getProp(propName)
+	if prop == nil {
+		return t, t
+	}
+	propT := prop.Type
+	if prop.Optional {
+		propT = makeUnion(propT, tsUndefined)
+	}
+	matchOk := narrowTruthy(propT) != tsNever
+	missOk := narrowFalsy(propT) != tsNever
+	if matchOk {
+		thenT = obj
+	} else {
+		thenT = tsNever
+	}
+	if missOk {
+		elseT = obj
+	} else {
+		elseT = tsNever
+	}
+	return thenT, elseT
 }
 
 func narrowTruthy(t tsType) tsType {

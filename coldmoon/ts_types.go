@@ -1187,6 +1187,63 @@ func (sc *tsSubtypeChecker) tupleAssignable(src, dst *tsTuple) bool {
 	return true
 }
 
+// iterableElementFromSymbolIterator inspects an object's `[Symbol.iterator]`
+// method return type to extract the yielded element type for `for...of`,
+// spread, and `Iterable<T>` assignability checks.
+func iterableElementFromSymbolIterator(obj *tsObject) (tsType, bool) {
+	if obj == nil {
+		return nil, false
+	}
+	prop := obj.getProp("[Symbol.iterator]")
+	if prop == nil {
+		return nil, false
+	}
+	fnObj, ok := unwrapLazy(prop.Type).(*tsObject)
+	if !ok || len(fnObj.CallSigs) == 0 {
+		return nil, false
+	}
+	ret := unwrapLazy(fnObj.CallSigs[0].ReturnType)
+	retObj, ok := ret.(*tsObject)
+	if !ok {
+		return nil, false
+	}
+	switch retObj.BuiltinKind {
+	case "Generator", "Iterator", "Iterable":
+		if len(retObj.TypeArgs) >= 1 {
+			return retObj.TypeArgs[0], true
+		}
+	}
+	if nextProp := retObj.getProp("next"); nextProp != nil {
+		if nextFn, ok := unwrapLazy(nextProp.Type).(*tsObject); ok && len(nextFn.CallSigs) > 0 {
+			res := unwrapLazy(nextFn.CallSigs[0].ReturnType)
+			if resObj, ok := res.(*tsObject); ok {
+				if valProp := resObj.getProp("value"); valProp != nil {
+					return valProp.Type, true
+				}
+			}
+			if u, ok := res.(*tsUnion); ok {
+				var vals []tsType
+				for _, sub := range u.Types {
+					if so, ok := unwrapLazy(sub).(*tsObject); ok {
+						if doneP := so.getProp("done"); doneP != nil {
+							if lit, ok := unwrapLazy(doneP.Type).(*tsLiteral); ok && lit.Kind == tsLitBoolean && lit.BoolVal {
+								continue
+							}
+						}
+						if valProp := so.getProp("value"); valProp != nil {
+							vals = append(vals, valProp.Type)
+						}
+					}
+				}
+				if len(vals) > 0 {
+					return makeUnion(vals...), true
+				}
+			}
+		}
+	}
+	return nil, false
+}
+
 func (sc *tsSubtypeChecker) objectAssignable(src, dst *tsObject) bool {
 	// Builtin nominal-ish generic containers (Promise<T>, Map<K,V>, Set<T>, Generator, Iterable).
 	if dst.BuiltinKind != "" {
@@ -1209,6 +1266,9 @@ func (sc *tsSubtypeChecker) objectAssignable(src, dst *tsObject) bool {
 				}
 			case "Generator":
 				return len(src.TypeArgs) >= 1 && sc.assignable(src.TypeArgs[0], dst.TypeArgs[0])
+			}
+			if elemT, ok := iterableElementFromSymbolIterator(src); ok {
+				return sc.assignable(elemT, dst.TypeArgs[0])
 			}
 		}
 	}
@@ -1450,6 +1510,24 @@ func substituteType(t tsType, subst map[int]tsType) tsType {
 func substituteTypeVisited(t tsType, subst map[int]tsType, visited map[tsType]tsType) tsType {
 	if t == nil || len(subst) == 0 {
 		return t
+	}
+	if lazy, ok := t.(*tsLazyType); ok && lazy.resolved == nil && lazy.resolve != nil {
+		if cached, found := visited[lazy]; found {
+			return cached
+		}
+		if lazy.resolving {
+			return lazy
+		}
+		substCopy := make(map[int]tsType, len(subst))
+		for k, v := range subst {
+			substCopy[k] = v
+		}
+		deferred := &tsLazyType{Name: lazy.Name}
+		deferred.resolve = func() tsType {
+			return substituteType(unwrapLazy(lazy), substCopy)
+		}
+		visited[lazy] = deferred
+		return deferred
 	}
 	t = unwrapLazy(t)
 	if cached, ok := visited[t]; ok {
@@ -1693,6 +1771,52 @@ func inferTypeArguments(sig *tsSignature, argTypes []tsType) map[int]tsType {
 				}
 			}
 		case *tsObject:
+			if pt.BuiltinKind == "Iterable" && len(pt.TypeArgs) == 1 {
+				switch at := argT.(type) {
+				case *tsArray:
+					unify(pt.TypeArgs[0], at.Element, depth+1)
+					return
+				case *tsTuple:
+					var elems []tsType
+					for _, el := range at.Elements {
+						if el.Rest {
+							if arr, ok := unwrapLazy(el.Type).(*tsArray); ok {
+								elems = append(elems, arr.Element)
+							}
+						} else {
+							elems = append(elems, el.Type)
+						}
+					}
+					if len(elems) > 0 {
+						unify(pt.TypeArgs[0], makeUnion(elems...), depth+1)
+					}
+					return
+				case *tsObject:
+					switch at.BuiltinKind {
+					case "Iterable", "Set", "Generator", "Iterator":
+						if len(at.TypeArgs) >= 1 {
+							unify(pt.TypeArgs[0], at.TypeArgs[0], depth+1)
+							return
+						}
+					case "Map":
+						if len(at.TypeArgs) == 2 {
+							pair := &tsTuple{Elements: []tsTupleElem{{Type: at.TypeArgs[0]}, {Type: at.TypeArgs[1]}}}
+							unify(pt.TypeArgs[0], pair, depth+1)
+							return
+						}
+					}
+					if elemT, ok := iterableElementFromSymbolIterator(at); ok {
+						unify(pt.TypeArgs[0], elemT, depth+1)
+						return
+					}
+				}
+			}
+			if au, ok := argT.(*tsUnion); ok {
+				for _, sub := range au.Types {
+					unify(pt, sub, depth+1)
+				}
+				return
+			}
 			if ao, ok := argT.(*tsObject); ok {
 				if pt.BuiltinKind != "" && pt.BuiltinKind == ao.BuiltinKind && len(pt.TypeArgs) == len(ao.TypeArgs) {
 					for i := range pt.TypeArgs {

@@ -37,7 +37,14 @@ func TestMigrateHelpAndDescribe(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 		t.Fatalf("invalid describe JSON: %v", err)
 	}
-	if len(doc.Subcommands) != 1 || doc.Subcommands[0].Name != "migrate" {
+	foundMigrate := false
+	for _, sub := range doc.Subcommands {
+		if sub.Name == "migrate" {
+			foundMigrate = true
+			break
+		}
+	}
+	if !foundMigrate {
 		t.Fatalf("describe missing migrate subcommand: %+v", doc.Subcommands)
 	}
 }
@@ -144,6 +151,102 @@ func TestMigrateFileOutputWriteAndStdin(t *testing.T) {
 	failEnv := decodeEnvelope(t, stdout.String())
 	if failEnv.OK || len(failEnv.Diagnostics) != 1 || failEnv.Diagnostics[0].Code != diagCodeSyntax {
 		t.Fatalf("expected ERR_SYNTAX diagnostic, got %#v", failEnv)
+	}
+	if failEnv.Migration == nil || failEnv.Migration.Totals.VarDeclarations != 1 || len(failEnv.Migration.Warnings) != 1 || failEnv.Migration.WarningCount != 1 {
+		t.Fatalf("expected migration report with warnings/stats retained on failure, got %#v", failEnv.Migration)
+	}
+}
+
+func TestMigrateCheckStrictAndTextHints(t *testing.T) {
+	dir := t.TempDir()
+	warnFile := filepath.Join(dir, "warn.js")
+	src := "var x = 1;\nconst y = eval('x + 1');\nconst f = new Function('a', 'return a');\n"
+	if err := os.WriteFile(warnFile, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// --strict fails with ERR_MIGRATE_WARNING in JSON mode even though eval/Function parse.
+	var stdout, stderr bytes.Buffer
+	code := Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--strict", warnFile},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || stderr.Len() != 0 {
+		t.Fatalf("strict json: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	env := decodeEnvelope(t, stdout.String())
+	if env.OK || env.Mode != "migrate" || env.Migration == nil || !env.Migration.CheckOnly {
+		t.Fatalf("unexpected strict json envelope: %#v", env)
+	}
+	if env.Migration.WarningCount != 2 || env.Migration.ChangedFiles != 1 || env.Migration.Verified {
+		t.Fatalf("unexpected strict migration report: %#v", env.Migration)
+	}
+	if len(env.Diagnostics) != 2 {
+		t.Fatalf("expected 2 ERR_MIGRATE_WARNING diagnostics, got %#v", env.Diagnostics)
+	}
+	for _, d := range env.Diagnostics {
+		if d.Code != diagCodeMigrateWarning || d.Category != "migrate" || d.Span == nil || d.SourceLine == "" || d.Hint == "" {
+			t.Fatalf("incomplete strict warning diagnostic: %#v", d)
+		}
+	}
+
+	// Text mode --strict includes source line, caret, and hint.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--check", "--strict", warnFile},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 {
+		t.Fatalf("strict text: code=%d, want 1", code)
+	}
+	errText := stderr.String()
+	if !strings.Contains(errText, "ERR_MIGRATE_WARNING") && !strings.Contains(errText, "WARN_EVAL_CALL") {
+		t.Fatalf("expected warning code in stderr, got %q", errText)
+	}
+	if !strings.Contains(errText, "^") || !strings.Contains(errText, "hint:") {
+		t.Fatalf("expected caret and hint in text diagnostics, got %q", errText)
+	}
+
+	// Non-strict text mode prints warnings with caret & hint and returns 0.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--check", dir},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 {
+		t.Fatalf("dir check non-strict: code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "checked 1 file(s) (1 need migration, 2 warning(s))") {
+		t.Fatalf("unexpected dir check summary: %q", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "warning [WARN_EVAL_CALL]") || !strings.Contains(stderr.String(), "^") || !strings.Contains(stderr.String(), "hint:") {
+		t.Fatalf("expected warning with caret and hint in stderr, got %q", stderr.String())
+	}
+
+	// TS input passed to migrate emits actionable hint on ParseError.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "-"},
+		Cwd:    dir,
+		Stdin:  strings.NewReader("interface User { name: string }\n"),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || stderr.Len() != 0 {
+		t.Fatalf("ts migrate error: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	tsEnv := decodeEnvelope(t, stdout.String())
+	if len(tsEnv.Diagnostics) != 1 || tsEnv.Diagnostics[0].Code != diagCodeSyntax || !strings.Contains(tsEnv.Diagnostics[0].Hint, "TypeScript") {
+		t.Fatalf("expected TS migration hint, got %#v", tsEnv.Diagnostics)
 	}
 }
 

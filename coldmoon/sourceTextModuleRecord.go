@@ -51,6 +51,10 @@ func (o ModuleAsyncEvaluationOrder) IsInteger() bool {
 	return o.State == AsyncEvaluationOrderInteger
 }
 
+// SyntheticModuleEvaluateFn populates exported values for a host-provided
+// Go-backed module when it executes inside its module execution context.
+type SyntheticModuleEvaluateFn func(realm *Realm) (map[string]Value, CompletionValue)
+
 type SourceTextModule struct {
 	ScriptOrModule
 	// Identity is the host-canonical module identifier used by ModuleGraph.
@@ -63,6 +67,8 @@ type SourceTextModule struct {
 	Namespace ObjectType
 	// [[ECMAScriptCode]]
 	ECMAScriptCode *Module
+	// syntheticEvaluate backs Go-native synthetic modules (nil for source modules).
+	syntheticEvaluate SyntheticModuleEvaluateFn
 	// Static contains parse-time module requests and declarations.
 	Static ModuleStaticSemantics
 	// TypeInfo retains TypeScript side-table metadata for SyntaxTS modules.
@@ -732,11 +738,15 @@ func (s *SourceTextModule) getExportedNames(exportStarSet map[ModuleRecord]bool)
 
 // 16.2.1.6.1
 func ParseModule(sourceText string, realm *Realm, hostDefined HostDefined) *SourceTextModule {
+	return parseModuleWithRetainTypes(sourceText, realm, hostDefined, hostDefined.Syntax == SyntaxTS)
+}
+
+func parseModuleWithRetainTypes(sourceText string, realm *Realm, hostDefined HostDefined, retainTypes bool) *SourceTextModule {
 	parser := NewParser(sourceText, ParserContext{
 		FileName:    hostDefined.FileName,
 		BaseDir:     hostDefined.BaseDir,
 		Syntax:      hostDefined.Syntax,
-		RetainTypes: hostDefined.Syntax == SyntaxTS,
+		RetainTypes: retainTypes,
 	})
 	body := parser.ParseModule()
 
@@ -922,12 +932,45 @@ func (s *SourceTextModule) LoadRequestedModules() *PromiseObject {
 	return pc.Promise
 }
 
+// NewSyntheticModule creates a host-provided ES module whose exports are
+// materialized by evaluate at module evaluation time.
+func NewSyntheticModule(realm *Realm, identity string, exportNames []string, evaluate SyntheticModuleEvaluateFn) *SourceTextModule {
+	seen := make(map[string]bool, len(exportNames))
+	localExports := make([]ExportEntry, 0, len(exportNames))
+	for _, name := range exportNames {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		localExports = append(localExports, ExportEntry{
+			ExportName: name,
+			LocalName:  name,
+		})
+	}
+	return &SourceTextModule{
+		Realm:              realm,
+		Identity:           identity,
+		LocalExportEntries: localExports,
+		LoadedModules:      make(map[string]ModuleRecord),
+		Status:             ModuleStatusNew,
+		syntheticEvaluate:  evaluate,
+	}
+}
+
 // 16.2.1.6.4
 func (s *SourceTextModule) InitializeEnvironment() (co CompletionValue) {
 	realm := s.Realm
 	agent := realm.Agent
 	env := NewModuleEnvironment(realm.GlobalEnv)
 	s.Environment = env
+
+	if s.syntheticEvaluate != nil {
+		for _, entry := range s.LocalExportEntries {
+			env.CreateImmutableBinding(entry.LocalName, true)
+		}
+		co.value = UndefinedValue
+		return
+	}
 
 	for _, importEntry := range s.ImportEntries {
 		importedModule := GetImportedModule(s, importEntry.ModuleRequest).(*SourceTextModule)
@@ -1139,6 +1182,25 @@ func (s *SourceTextModule) ExecuteModule(capability *PromiseCapability) (co Comp
 		},
 	}
 	s.Context = moduleContext
+	if s.syntheticEvaluate != nil {
+		Assert(capability == nil)
+		scope := agent.enterExecutionContext(moduleContext)
+		defer scope.Leave()
+		exports, result := s.syntheticEvaluate(s.Realm)
+		if result.IsAbrupt() {
+			return result
+		}
+		for _, entry := range s.LocalExportEntries {
+			var val Value = UndefinedValue
+			if exports != nil {
+				if v, ok := exports[entry.ExportName]; ok && v != nil {
+					val = v
+				}
+			}
+			s.Environment.InitializeBinding(entry.LocalName, val)
+		}
+		return UndefinedValue.ToCompletion()
+	}
 	if !s.HasTLA {
 		Assert(capability == nil)
 		scope := agent.enterExecutionContext(moduleContext)

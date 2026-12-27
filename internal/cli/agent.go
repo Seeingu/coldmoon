@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/Seeingu/coldmoon/coldmoon"
+	"github.com/Seeingu/coldmoon/internal/migrate"
 	"github.com/Seeingu/coldmoon/runtime"
+	"github.com/Seeingu/coldmoon/std"
 )
 
 const jsonSchemaVersion = "1"
@@ -23,6 +25,7 @@ const (
 	diagCodeLink               = "ERR_LINK"
 	diagCodeRuntime            = "ERR_RUNTIME"
 	diagCodeUnhandledRejection = "ERR_UNHANDLED_REJECTION"
+	diagCodeMigrateWarning     = "ERR_MIGRATE_WARNING"
 )
 
 // ioError preserves the source name alongside an underlying read failure so
@@ -51,6 +54,9 @@ type jsonEnvelope struct {
 	Stderr        *string               `json:"stderr,omitempty"`
 	Diagnostics   []jsonDiagnostic      `json:"diagnostics,omitempty"`
 	Migration     *jsonMigrationReport  `json:"migration,omitempty"`
+	Check         *jsonCheckReport      `json:"check,omitempty"`
+	Test          *jsonTestReport       `json:"test,omitempty"`
+	Nav           *jsonNavReport        `json:"nav,omitempty"`
 	EngineStats   *coldmoon.EngineStats `json:"engineStats,omitempty"`
 }
 
@@ -97,6 +103,7 @@ type describeDocument struct {
 	ExitCodes     []describeExitCode  `json:"exitCodes"`
 	Language      describeLanguage    `json:"language"`
 	HostGlobals   []describeGlobal    `json:"hostGlobals"`
+	StdModules    []describeStdModule `json:"stdModules"`
 	Diagnostics   describeDiagnostics `json:"diagnostics"`
 	AgentTips     []string            `json:"agentTips"`
 }
@@ -141,6 +148,14 @@ type describePreferred struct {
 
 type describeGlobal struct {
 	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+type describeStdModule struct {
+	Name        string `json:"name"`
+	Specifier   string `json:"specifier"`
+	Pure        bool   `json:"pure"`
+	Capability  string `json:"capability,omitempty"`
 	Description string `json:"description"`
 }
 
@@ -337,6 +352,44 @@ func fromColdmoonDiagnostic(d *coldmoon.Diagnostic, syntax coldmoon.SyntaxMode) 
 	return out
 }
 
+func renderJSONDiagnosticText(writer io.Writer, d jsonDiagnostic) {
+	if d.Span != nil {
+		fmt.Fprintf(writer, "%s:%d:%d: %s: %s\n", d.Source, d.Span.StartLine, d.Span.StartColumn, d.ErrorName, d.Message)
+		if d.SourceLine != "" {
+			lineLabel := fmt.Sprintf("%d", d.Span.StartLine)
+			fmt.Fprintf(writer, "  %s | %s\n", lineLabel, d.SourceLine)
+			indent := strings.Repeat(" ", len(lineLabel)+3)
+			caretPadding := strings.Repeat(" ", max(d.Span.StartColumn-1, 0))
+			fmt.Fprintf(writer, "%s| %s^\n", indent, caretPadding)
+		}
+	} else if d.Source != "" {
+		fmt.Fprintf(writer, "%s: %s: %s\n", d.Source, d.ErrorName, d.Message)
+	} else if d.ErrorName != "" {
+		fmt.Fprintf(writer, "%s: %s\n", d.ErrorName, d.Message)
+	} else {
+		fmt.Fprintln(writer, d.Message)
+	}
+	if d.Hint != "" {
+		fmt.Fprintf(writer, "  hint: %s\n", d.Hint)
+	}
+}
+
+func migrateParseErrorHint(pe *migrate.ParseError) string {
+	if pe == nil {
+		return "Check the input JavaScript syntax at the reported location."
+	}
+	msgLower := strings.ToLower(pe.Message)
+	line := pe.SourceLine
+	switch {
+	case reTSAnnotation.MatchString(line):
+		return "Input appears to contain TypeScript syntax; run .ts/.mts files directly with 'coldmoon' or pass '--ts' instead of 'coldmoon migrate'."
+	case strings.Contains(msgLower, "import") || strings.Contains(msgLower, "export"):
+		return "Pass '--input-type module' when migrating ES modules read from stdin or .cjs files."
+	default:
+		return "Fix the standard JavaScript syntax error at the reported line and column, then re-run 'coldmoon migrate --check'."
+	}
+}
+
 func fromUnhandledRejections(sourceName string, rejections []unhandledRejection) []jsonDiagnostic {
 	out := make([]jsonDiagnostic, 0, len(rejections))
 	for _, rej := range rejections {
@@ -409,7 +462,7 @@ func diagnosticHint(d jsonDiagnostic, syntax coldmoon.SyntaxMode) string {
 		}
 		return "Run 'coldmoon --check --json <file>' to inspect all static type diagnostics before execution."
 	case string(coldmoon.DiagnosticLink):
-		return "Use explicit ESM file extensions (.ts, .mts, .js, .mjs) and verify exported binding names."
+		return "Use a built-in 'std:*' module specifier (run 'coldmoon --describe' to list them) or explicit ESM file extensions (.ts, .mts, .js, .mjs) and verify exported binding names."
 	case string(coldmoon.DiagnosticRuntime):
 		if d.ErrorName == "ReferenceError" {
 			for _, unavailable := range []string{"require", "module", "exports", "fetch", "Buffer", "setInterval", "eval", "arguments"} {
@@ -421,8 +474,12 @@ func diagnosticHint(d jsonDiagnostic, syntax coldmoon.SyntaxMode) string {
 						return "Coldmoon removes the magic 'arguments' object; use rest parameters (...args)."
 					case "require", "module", "exports":
 						return "CommonJS globals are not provided; use ES module import/export."
+					case "fetch":
+						return "'fetch' is not a global; import { get, post, request } from \"std:http\" instead."
+					case "Buffer":
+						return "'Buffer' is not a global; import { Buffer } from \"std:io\" or helpers from \"std:bytes\" instead."
 					default:
-						return fmt.Sprintf("'%s' is not provided by Coldmoon's terminal host; run 'coldmoon --describe' to see available hostGlobals.", unavailable)
+						return fmt.Sprintf("'%s' is not provided by Coldmoon's terminal host; run 'coldmoon --describe' to see available hostGlobals and stdModules.", unavailable)
 					}
 				}
 			}
@@ -440,9 +497,54 @@ func buildDescribeDocument(version string) describeDocument {
 			"coldmoon [options] [file|-] [arguments...]",
 			"coldmoon -e <code> [arguments...]",
 			"coldmoon -p <code> [arguments...]",
+			"coldmoon check [options] [path...]",
+			"coldmoon test [options] [path...]",
+			"coldmoon nav <symbols|def|refs> [options] [path...]",
 			"coldmoon migrate [options] [path|-]",
 		},
 		Subcommands: []describeSubcmd{
+			{
+				Name:        "check",
+				Usage:       "coldmoon check [options] [path...]",
+				Description: "Syntax-check JavaScript and type-check TypeScript files or directories without executing user code.",
+				Options: []describeOption{
+					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Override source kind as script or module."},
+					{Long: "--ts", Description: "Force TypeScript syntax and type checking for all checked inputs."},
+					{Long: "--json", Description: "Emit structured JSON output (mode: \"check\") to stdout."},
+					{Short: "-h", Long: "--help", Description: "Show check subcommand usage."},
+					{Long: "--", Description: "End option parsing; remaining tokens are paths."},
+				},
+			},
+			{
+				Name:        "test",
+				Usage:       "coldmoon test [options] [path...]",
+				Description: "Discover and execute *_test.{ts,mts,js,mjs} and *.test.{ts,mts,js,mjs} files using std:testing in isolated Realms.",
+				Options: []describeOption{
+					{Long: "--filter", Arg: "<pattern>", Description: "Run only tests matching a substring or /regex/flags pattern."},
+					{Long: "--engine", Arg: "<mode>", Values: []string{"ast", "vm", "jit"}, Description: "Select execution tier for test files."},
+					{Long: "--json", Description: "Emit structured JSON output (mode: \"test\") to stdout."},
+					{Short: "-h", Long: "--help", Description: "Show test subcommand usage."},
+					{Long: "--", Description: "End option parsing; remaining tokens are paths."},
+				},
+			},
+			{
+				Name:        "nav",
+				Usage:       "coldmoon nav <symbols|def|refs> [options] [path...]",
+				Description: "Query symbols, definitions, and cross-file references across scoped JS/TS files without loading the whole repo.",
+				Options: []describeOption{
+					{Long: "--symbol", Arg: "<name>", Description: "Filter or target by symbol name."},
+					{Long: "--kind", Arg: "<kind>", Description: "Filter symbols by kind (function, class, method, field, variable, parameter, interface, type, enum, enum_member, import)."},
+					{Long: "--file", Arg: "<path>", Description: "Target or filter by file path."},
+					{Long: "--line", Arg: "<n>", Description: "1-based line number for def/refs lookup."},
+					{Long: "--column", Arg: "<n>", Description: "1-based column number for def/refs lookup."},
+					{Long: "--exported", Description: "Show only exported symbols."},
+					{Long: "--limit", Arg: "<n>", Description: "Maximum number of results to return (default 100)."},
+					{Long: "--ts", Description: "Parse all scoped files as TypeScript."},
+					{Long: "--json", Description: "Emit structured JSON output (mode: \"nav\") to stdout."},
+					{Short: "-h", Long: "--help", Description: "Show nav subcommand usage."},
+					{Long: "--", Description: "End option parsing; remaining tokens are paths."},
+				},
+			},
 			{
 				Name:        "migrate",
 				Usage:       "coldmoon migrate [options] [path|-]",
@@ -451,6 +553,7 @@ func buildDescribeDocument(version string) describeDocument {
 					{Short: "-o", Long: "--output", Arg: "<path>", Description: "Write migrated output to a file or directory.", Conflicts: []string{"-w/--write"}},
 					{Short: "-w", Long: "--write", Description: "Rewrite file(s) in place.", Conflicts: []string{"-o/--output", "-"}},
 					{Long: "--check", Description: "Migrate and verify without writing output files."},
+					{Long: "--strict", Description: "Fail with ERR_MIGRATE_WARNING (exit 1) when non-lowerable migration warnings are emitted."},
 					{Long: "--no-verify", Description: "Skip post-migration Coldmoon syntax verification."},
 					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Verify migrated output as script or module."},
 					{Long: "--loose-equality", Arg: "<mode>", Values: []string{"helper", "strict"}, Description: "Lower == and != via an ECMAScript helper (default) or directly to === / !==."},
@@ -592,8 +695,9 @@ func buildDescribeDocument(version string) describeDocument {
 			{Name: "assertEqual", Description: "Non-standard helper that throws an Error when two values are not strictly equal (===)."},
 			{Name: "print", Description: "Non-standard helper that writes formatted values to stdout."},
 		},
+		StdModules: buildDescribeStdModules(),
 		Diagnostics: describeDiagnostics{
-			Categories: []string{"usage", "io", "syntax", "type", "link", "runtime", "unhandled_rejection"},
+			Categories: []string{"usage", "io", "syntax", "type", "link", "runtime", "unhandled_rejection", "migrate"},
 			Codes: []string{
 				diagCodeUsage,
 				diagCodeIO,
@@ -602,13 +706,33 @@ func buildDescribeDocument(version string) describeDocument {
 				diagCodeLink,
 				diagCodeRuntime,
 				diagCodeUnhandledRejection,
+				diagCodeMigrateWarning,
 			},
 		},
 		AgentTips: []string{
 			"Use --json for machine-readable output: CLI stderr stays empty and program stdout/stderr are captured inside the envelope.",
-			"Use --check --json to collect all TypeScript static type diagnostics in one pass without executing user code.",
+			"Use --check --json or 'coldmoon check --json [path...]' to collect all static TypeScript/JavaScript diagnostics without executing user code.",
+			"Use 'coldmoon test --json [path...]' to run std:testing suites in isolated Realms with structured per-case results.",
+			"Use 'coldmoon nav symbols|def|refs --json [path...]' for scoped semantic navigation with explicit scope, truncation, and in-scope diagnostics.",
+			"Use 'coldmoon migrate --json --check --strict [path]' to audit standard JS compatibility and fail on non-lowerable warnings.",
 			"Always place --json before the script path or -e/-p operand; tokens after the entry operand are forwarded to process.argv.",
 			"Use explicit file extensions (.ts, .mts, .js, .mjs) in module imports.",
+			"Import built-in utilities from 'std:*' modules (e.g. 'std:fs', 'std:path', 'std:http', 'std:result', 'std:collections', 'std:iter'); see stdModules in this document.",
 		},
 	}
+}
+
+func buildDescribeStdModules() []describeStdModule {
+	catalog := std.Catalog()
+	out := make([]describeStdModule, len(catalog))
+	for i, m := range catalog {
+		out[i] = describeStdModule{
+			Name:        m.Name,
+			Specifier:   m.Specifier,
+			Pure:        m.Pure,
+			Capability:  m.Capability,
+			Description: m.Description,
+		}
+	}
+	return out
 }

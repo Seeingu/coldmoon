@@ -325,17 +325,23 @@ func (n *NumberValue) Subtract(other *NumberValue) *NumberValue {
 
 // 6.1.6.1.9
 func (n *NumberValue) LeftShift(other *NumberValue) *NumberValue {
-	return NewNumberValue(JSNumber(int64(n.Data) << uint64(int64(other.Data))))
+	lnum := jsFloatToInt32(float64(n.Data))
+	shift := uint32(jsFloatToInt32(float64(other.Data))) & 31
+	return NewNumberValue(JSNumber(lnum << shift))
 }
 
 // 6.1.6.1.10
 func (n *NumberValue) SignedRightShift(other *NumberValue) *NumberValue {
-	return NewNumberValue(JSNumber(int64(n.Data) >> uint64(int64(other.Data))))
+	lnum := jsFloatToInt32(float64(n.Data))
+	shift := uint32(jsFloatToInt32(float64(other.Data))) & 31
+	return NewNumberValue(JSNumber(lnum >> shift))
 }
 
 // 6.1.6.1.11
 func (n *NumberValue) UnsignedRightShift(other *NumberValue) *NumberValue {
-	return NewNumberValue(JSNumber(uint64(n.Data) >> uint64(int64(other.Data))))
+	lnum := uint32(jsFloatToInt32(float64(n.Data)))
+	shift := uint32(jsFloatToInt32(float64(other.Data))) & 31
+	return NewNumberValue(JSNumber(lnum >> shift))
 }
 
 // 6.1.6.1.12

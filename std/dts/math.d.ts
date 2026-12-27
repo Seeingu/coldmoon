@@ -1,0 +1,24 @@
+export declare const TAU: number;
+export declare const PHI: number;
+export declare const DEG_TO_RAD: number;
+export declare const RAD_TO_DEG: number;
+
+export declare function clamp(value: number, min: number, max: number): number;
+export declare function lerp(a: number, b: number, t: number): number;
+export declare function approxEqual(a: number, b: number, epsilon?: number): boolean;
+export declare function gcd(a: number, b: number): number;
+export declare function lcm(a: number, b: number): number;
+export declare function factorial(n: number): number;
+export declare function combinations(n: number, k: number): number;
+export declare function permutations(n: number, k: number): number;
+export declare function isPrime(n: number): boolean;
+export declare function sum(values: number[]): number;
+export declare function mean(values: number[]): number;
+export declare function median(values: number[]): number;
+export declare function mode(values: number[]): number | undefined;
+export declare function variance(values: number[], sample?: boolean): number;
+export declare function stddev(values: number[], sample?: boolean): number;
+export declare function quantile(values: number[], q: number): number;
+export declare function range(values: number[]): number;
+export declare function degToRad(degrees: number): number;
+export declare function radToDeg(radians: number): number;

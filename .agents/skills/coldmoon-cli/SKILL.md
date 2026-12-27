@@ -18,7 +18,7 @@ Use Coldmoon's machine-readable flags instead of scraping text output or guessin
    make build
    ./bin/coldmoon --describe
    ```
-   Check `options`, `language.reservedKeywords`, `language.removedFeatures`, `language.replacements`, and `hostGlobals` before writing code for Coldmoon.
+   Check `options`, `language.reservedKeywords`, `language.removedFeatures`, `language.replacements`, `hostGlobals`, and `stdModules` before writing code for Coldmoon.
 
 2. **Validate before executing** (collects all static TypeScript errors in one pass without running user code):
    ```bash
@@ -40,9 +40,14 @@ Use Coldmoon's machine-readable flags instead of scraping text output or guessin
    - Exit `1`: `ERR_IO`, `ERR_SYNTAX`, `ERR_TYPE`, `ERR_LINK`, `ERR_RUNTIME`, or `ERR_UNHANDLED_REJECTION`. Read `diagnostics[].span`, `diagnostics[].sourceLine`, and `diagnostics[].hint` for targeted fixes.
    - Exit `2`: `ERR_USAGE`. Do not combine `--json` with `-i`/`--interactive`; never invoke `--json` without a source on a TTY.
 
-5. **Migrate standard JavaScript to Coldmoon's strict subset** when adapting existing JS packages:
+5. **Use the unified toolchain subcommands** for checking, testing, semantic navigation, and migrating standard JavaScript:
    ```bash
-   ./bin/coldmoon migrate --json --check src/
+   ./bin/coldmoon check --json path/or/dir
+   ./bin/coldmoon test --json path/or/dir --filter pattern
+   ./bin/coldmoon nav symbols --json --exported path/or/dir
+   ./bin/coldmoon nav def --json --symbol createRouter path/or/dir
+   ./bin/coldmoon nav refs --json --symbol createRouter path/or/dir
+   ./bin/coldmoon migrate --json --check --strict src/
    ./bin/coldmoon migrate --input-type script legacy.js -o legacy.cm.js
    ```
    Use `--loose-equality strict --typeof-null native` to skip compatibility helpers when you want native Coldmoon semantics.

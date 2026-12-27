@@ -24,8 +24,17 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Vet
+        run: go vet ./...
+
       - name: Build
         run: make build
+
+      - name: Test
+        run: make test
+
+      - name: Race detector
+        run: make race
 
       - name: Smoke test CLI
         run: make cli-smoke

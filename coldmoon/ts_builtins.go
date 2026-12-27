@@ -226,6 +226,29 @@ func makeIterableType(elemT tsType) *tsObject {
 	return obj
 }
 
+func makeIteratorResultType(elemT tsType) *tsObject {
+	if elemT == nil {
+		elemT = tsAny
+	}
+	obj := newTSObject("IteratorResult")
+	obj.setProp(&tsProp{Name: "done", Type: tsBoolean})
+	obj.setProp(&tsProp{Name: "value", Type: elemT})
+	return obj
+}
+
+func makeIteratorType(elemT tsType) *tsObject {
+	if elemT == nil {
+		elemT = tsAny
+	}
+	obj := newTSObject("Iterator")
+	obj.BuiltinKind = "Iterator"
+	obj.TypeArgs = []tsType{elemT}
+	obj.setProp(&tsProp{Name: "next", Type: newTSFunctionType(&tsSignature{
+		ReturnType: makeIteratorResultType(elemT),
+	})})
+	return obj
+}
+
 func makeGeneratorType(yieldT, returnT, nextT tsType, async bool) *tsObject {
 	if yieldT == nil {
 		yieldT = tsUnknown
@@ -848,6 +871,28 @@ func newTSBuiltinEnv() *tsTypeEnv {
 			return makeIterableType(elem)
 		},
 	})
+	env.defineType("IteratorResult", &tsGenericType{
+		Name:       "IteratorResult",
+		TypeParams: []*tsTypeParam{{ID: -3015, Name: "T"}},
+		Instantiate: func(args []tsType) tsType {
+			var elem tsType = tsAny
+			if len(args) > 0 {
+				elem = args[0]
+			}
+			return makeIteratorResultType(elem)
+		},
+	})
+	env.defineType("Iterator", &tsGenericType{
+		Name:       "Iterator",
+		TypeParams: []*tsTypeParam{{ID: -3016, Name: "T"}},
+		Instantiate: func(args []tsType) tsType {
+			var elem tsType = tsAny
+			if len(args) > 0 {
+				elem = args[0]
+			}
+			return makeIteratorType(elem)
+		},
+	})
 	env.defineType("AsyncIterable", &tsGenericType{
 		Name:       "AsyncIterable",
 		TypeParams: []*tsTypeParam{{ID: -3008, Name: "T"}},
@@ -1278,11 +1323,12 @@ func newTSBuiltinEnv() *tsTypeEnv {
 	mapCtor := newTSObject("MapConstructor")
 	tpMK := &tsTypeParam{ID: -3029, Name: "K", Default: tsAny}
 	tpMV := &tsTypeParam{ID: -3030, Name: "V", Default: tsAny}
+	mapEntryTuple := &tsTuple{Elements: []tsTupleElem{{Type: tpMK}, {Type: tpMV}}}
 	mapCtor.ConstructSigs = []*tsSignature{{
 		TypeParams: []*tsTypeParam{tpMK, tpMV},
 		Params: []*tsSigParam{{
 			Name:     "entries",
-			Type:     &tsArray{Element: &tsTuple{Elements: []tsTupleElem{{Type: tpMK}, {Type: tpMV}}}, Readonly: true},
+			Type:     makeUnion(&tsArray{Element: mapEntryTuple, Readonly: true}, makeIterableType(mapEntryTuple)),
 			Optional: true,
 		}},
 		ReturnType: makeMapType(tpMK, tpMV),
@@ -1295,7 +1341,7 @@ func newTSBuiltinEnv() *tsTypeEnv {
 		TypeParams: []*tsTypeParam{tpST},
 		Params: []*tsSigParam{{
 			Name:     "values",
-			Type:     &tsArray{Element: tpST, Readonly: true},
+			Type:     makeUnion(&tsArray{Element: tpST, Readonly: true}, makeIterableType(tpST)),
 			Optional: true,
 		}},
 		ReturnType: makeSetType(tpST),

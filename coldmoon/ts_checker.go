@@ -492,6 +492,11 @@ func (c *tsChecker) publishHoistedModuleExports(
 }
 
 func (c *tsChecker) rehoistFunctionsAndClasses(decls *tsScopeDecls, list StatementList, env *tsTypeEnv) {
+	if decls != nil && len(decls.TypeImports) > 0 {
+		for _, amb := range decls.AmbientValues {
+			c.registerAmbientValue(amb, env)
+		}
+	}
 	for _, item := range list {
 		declItem, ok := item.(*StatementListItemDeclaration)
 		if !ok {
@@ -902,14 +907,59 @@ func (c *tsChecker) hoistScopeDeclarations(decls *tsScopeDecls, list StatementLi
 	}
 }
 
+func typeCacheKey(t tsType, depth int) string {
+	if t == nil {
+		return "<nil>"
+	}
+	if depth > 8 {
+		return "<deep>"
+	}
+	switch v := t.(type) {
+	case *tsTypeParam:
+		return fmt.Sprintf("TP#%d:%s", v.ID, v.Name)
+	case *tsArray:
+		return fmt.Sprintf("[%s]%v", typeCacheKey(v.Element, depth+1), v.Readonly)
+	case *tsTuple:
+		parts := make([]string, len(v.Elements))
+		for i, el := range v.Elements {
+			parts[i] = fmt.Sprintf("%s:%v:%v", typeCacheKey(el.Type, depth+1), el.Optional, el.Rest)
+		}
+		return fmt.Sprintf("TUP(%s):%v", strings.Join(parts, ","), v.Readonly)
+	case *tsUnion:
+		parts := make([]string, len(v.Types))
+		for i, sub := range v.Types {
+			parts[i] = typeCacheKey(sub, depth+1)
+		}
+		return "U(" + strings.Join(parts, "|") + ")"
+	case *tsIntersection:
+		parts := make([]string, len(v.Types))
+		for i, sub := range v.Types {
+			parts[i] = typeCacheKey(sub, depth+1)
+		}
+		return "I(" + strings.Join(parts, "&") + ")"
+	case *tsLazyType:
+		if v.Name != "" {
+			return fmt.Sprintf("L:%p:%s", v, v.Name)
+		}
+		return fmt.Sprintf("L:%p", v)
+	case *tsObject:
+		if v.Name != "" && len(v.TypeArgs) > 0 {
+			argParts := make([]string, len(v.TypeArgs))
+			for i, a := range v.TypeArgs {
+				argParts[i] = typeCacheKey(a, depth+1)
+			}
+			return fmt.Sprintf("O:%s#%d<%s>", v.Name, v.ClassID, strings.Join(argParts, ","))
+		}
+		return v.String()
+	default:
+		return t.String()
+	}
+}
+
 func genericCacheKey(args []tsType) string {
 	parts := make([]string, len(args))
 	for i, a := range args {
-		if a == nil {
-			parts[i] = "<nil>"
-		} else {
-			parts[i] = a.String()
-		}
+		parts[i] = typeCacheKey(a, 0)
 	}
 	return strings.Join(parts, ",")
 }
@@ -1776,10 +1826,16 @@ func (c *tsChecker) extractIterableElementType(t tsType, isAwait bool, node any)
 			if len(v.TypeArgs) == 2 {
 				return &tsTuple{Elements: []tsTupleElem{{Type: v.TypeArgs[0]}, {Type: v.TypeArgs[1]}}}
 			}
-		case "Generator", "AsyncGenerator":
+		case "Generator", "AsyncGenerator", "Iterator":
 			if len(v.TypeArgs) >= 1 {
 				return v.TypeArgs[0]
 			}
+		}
+		if elemT, ok := iterableElementFromSymbolIterator(v); ok {
+			if isAwait {
+				return unwrapAwaitedType(elemT, 0)
+			}
+			return elemT
 		}
 		if v.NumberIndex != nil {
 			return v.NumberIndex.ValueType
@@ -2433,7 +2489,7 @@ func (c *tsChecker) buildClassTypes(node any, tail *ClassTail, meta *tsClassMeta
 
 	if meta != nil && len(meta.TypeParams) > 0 {
 		tps := c.makeTypeParams(meta.TypeParams, env)
-		cache := make(map[string]*tsObject)
+		cache := make(map[string]tsType)
 		var genInst *tsGenericType
 		genInst = &tsGenericType{
 			Name:       name,
@@ -2443,31 +2499,36 @@ func (c *tsChecker) buildClassTypes(node any, tail *ClassTail, meta *tsClassMeta
 				if cached, ok := cache[key]; ok {
 					return cached
 				}
-				inst := newTSObject(name)
-				inst.ClassID = classID
-				inst.IsAbstract = isAbstract
-				inst.TypeArgs = append([]tsType(nil), args...)
-				cache[key] = inst
+				lazy := &tsLazyType{Name: name}
+				cache[key] = lazy
+				lazy.resolve = func() tsType {
+					inst := newTSObject(name)
+					inst.ClassID = classID
+					inst.IsAbstract = isAbstract
+					inst.TypeArgs = append([]tsType(nil), args...)
+					lazy.resolved = inst
 
-				child := newTSTypeEnv(env)
-				if name != "" {
-					child.defineType(name, genInst)
-				}
-				for i, tp := range tps {
-					var a tsType
-					if i < len(args) {
-						a = args[i]
-					} else if tp.Default != nil {
-						a = tp.Default
-					} else {
-						a = tsAny
+					child := newTSTypeEnv(env)
+					if name != "" {
+						child.defineType(name, genInst)
 					}
-					child.defineType(tp.Name, a)
+					for i, tp := range tps {
+						var a tsType
+						if i < len(args) {
+							a = args[i]
+						} else if tp.Default != nil {
+							a = tp.Default
+						} else {
+							a = tsAny
+						}
+						child.defineType(tp.Name, a)
+					}
+					tmpCtor := newTSObject("typeof " + name)
+					tmpCtor.IsAbstract = isAbstract
+					populate(inst, tmpCtor, child)
+					return inst
 				}
-				tmpCtor := newTSObject("typeof " + name)
-				tmpCtor.IsAbstract = isAbstract
-				populate(inst, tmpCtor, child)
-				return inst
+				return lazy
 			},
 		}
 
@@ -2645,6 +2706,16 @@ func (c *tsChecker) checkConstructorBody(def *MethodDefinition, formal *FormalPa
 	if formal != nil {
 		for i, item := range formal.Items {
 			pType := sig.Params[i].Type
+			if sig.Params[i].Optional && !sig.Params[i].Rest {
+				hasDefault := false
+				if fp, ok := item.(*FormalParameter); ok {
+					hasDefault = (fp.BindingElement.SingleNameBinding != nil && fp.BindingElement.SingleNameBinding.Initializer != nil) ||
+						fp.BindingElement.Initializer != nil
+				}
+				if !hasDefault {
+					pType = makeUnion(pType, tsUndefined)
+				}
+			}
 			if fp, ok := item.(*FormalParameter); ok && fp.BindingElement.SingleNameBinding != nil {
 				fnEnv.defineValue(string(fp.BindingElement.SingleNameBinding.BindingIdentifier), pType, false)
 			} else if fp, ok := item.(*FormalParameter); ok && fp.BindingElement.BindingPattern != nil {
@@ -3013,6 +3084,23 @@ func (c *tsChecker) checkExpressionBase(expr Expression, env *tsTypeEnv, expecte
 		return tsAny
 	case *ExpressionImportCall:
 		c.checkExpression(e.Expression, env, nil)
+		if lit, ok := e.Expression.(*StringLiteral); ok && c.realm != nil && c.realm.Agent != nil && c.realm.Agent.HostHooks.HostLoadModule != nil {
+			savedDiags := len(c.diagnostics)
+			modExp := c.resolveImportedModuleExports(lit.Value, tsSpan{}, false)
+			if len(c.diagnostics) > savedDiags {
+				c.diagnostics = c.diagnostics[:savedDiags]
+			}
+			if modExp != nil {
+				nsObj := newTSObject(lit.Value)
+				for _, k := range sortedMapKeys(modExp.Values) {
+					nsObj.setProp(&tsProp{Name: k, Type: modExp.Values[k], Readonly: true})
+				}
+				if modExp.DefaultValue != nil {
+					nsObj.setProp(&tsProp{Name: "default", Type: modExp.DefaultValue, Readonly: true})
+				}
+				return makePromiseType(nsObj)
+			}
+		}
 		return makePromiseType(tsAny)
 	case *MetaPropertyNewTarget:
 		return tsAny
@@ -3091,8 +3179,16 @@ func (c *tsChecker) checkArrayLiteral(arr *ArrayLiteral, env *tsTypeEnv, expecte
 
 	var elemExpected tsType
 	if expected != nil {
-		if expArr, ok := unwrapLazy(expected).(*tsArray); ok {
+		exp := unwrapLazy(expected)
+		if expArr, ok := exp.(*tsArray); ok {
 			elemExpected = expArr.Element
+		} else if expU, ok := exp.(*tsUnion); ok {
+			for _, sub := range expU.Types {
+				if arrT, ok := unwrapLazy(sub).(*tsArray); ok {
+					elemExpected = arrT.Element
+					break
+				}
+			}
 		}
 	}
 
@@ -3514,6 +3610,25 @@ func (c *tsChecker) checkArgExpr(arg Expression, env *tsTypeEnv, expected tsType
 	return c.checkExpression(arg, env, expected)
 }
 
+func containsTupleShape(t tsType) bool {
+	if t == nil {
+		return false
+	}
+	switch v := unwrapLazy(t).(type) {
+	case *tsTuple:
+		return true
+	case *tsArray:
+		return containsTupleShape(v.Element)
+	case *tsUnion:
+		for _, sub := range v.Types {
+			if containsTupleShape(sub) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func isUnannotatedCallbackExpr(arg Expression) bool {
 	switch a := unwrapParens(arg).(type) {
 	case *ArrowFunction, *AsyncArrowFunction, *FunctionExpression, *AsyncFunctionExpression:
@@ -3593,7 +3708,13 @@ func (c *tsChecker) checkSingleSignature(sig *tsSignature, args Arguments, typeA
 			if isUnannotatedCallbackExpr(arg) {
 				continue
 			}
-			argTypes[i] = c.checkArgExpr(arg, env, nil)
+			var pass1Expected tsType
+			if _, isArr := unwrapParens(arg).(*ArrayLiteral); isArr {
+				if pt := paramTypeAt(sig.Params, i); pt != nil && containsTupleShape(pt) {
+					pass1Expected = pt
+				}
+			}
+			argTypes[i] = c.checkArgExpr(arg, env, pass1Expected)
 			checked[i] = true
 		}
 		partialSubst := inferTypeArguments(sig, argTypes)

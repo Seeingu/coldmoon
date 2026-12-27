@@ -1,0 +1,3 @@
+coldmoon strict 月光 fb
+mode = strict|[db]|host = localhost
+true IniParseError 1

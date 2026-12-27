@@ -16,6 +16,14 @@ type ModuleLoader interface {
 	Load(resolution ModuleResolution) (string, error)
 }
 
+// NativeModuleLoader is an optional extension of ModuleLoader for hosts that
+// provide Go-backed synthetic modules alongside TypeScript declaration text
+// returned by Load for static type checking.
+type NativeModuleLoader interface {
+	ModuleLoader
+	LoadModule(realm *Realm, resolution ModuleResolution) (*SourceTextModule, bool, error)
+}
+
 type moduleCacheKey struct {
 	realm    *Realm
 	identity string
@@ -60,6 +68,19 @@ func (g *ModuleGraph) Load(referrer ImportedModuleReferrer, specifier string, ho
 	if module, ok := g.modules[key]; ok {
 		co.value = module
 		return
+	}
+
+	if nativeLoader, ok := loader.(NativeModuleLoader); ok {
+		mod, handled, err := nativeLoader.LoadModule(realm, resolution)
+		if err != nil {
+			return g.loadFailure(err)
+		}
+		if handled {
+			mod.Identity = resolution.Identity
+			g.modules[key] = mod
+			co.value = mod
+			return
+		}
 	}
 
 	sourceText, err := loader.Load(resolution)

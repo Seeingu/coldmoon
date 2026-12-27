@@ -23,9 +23,10 @@ Scoped rules for Coldmoon's CLI and REPL boundary. Inherits root [AGENTS.md](../
   - Capture user program stdout/stderr via `runtime.TerminalOptions` into envelope `stdout`/`stderr` fields.
   - Reject `-i`/`--interactive` and TTY-without-source with exit code `2` and `ERR_USAGE`.
   - Guard `NaN`/`±Inf` and normalize `-0.0` to `0.0` when marshaling `result.value`.
-- **`--describe`**: Keep `buildDescribeDocument` in `agent.go` synchronized with `helpText`, `options.go`, `migrate.go`, and `coldmoon.ReservedKeywords()`.
+- **Unified subcommands**: `internal/cli/cli.go` dispatches `check` (`internal/cli/check.go`), `test` (`internal/cli/test.go`), `nav` (`internal/cli/nav.go`), and `migrate` (`internal/cli/migrate.go`) when appearing as the first token or immediately after `--json`. All keep `Run(Invocation) int` pure with exit codes `0`, `1`, `2` and `schemaVersion: "1"` JSON envelopes.
+- **`migrate` subcommand**: supports `--json` (`mode: "migrate"` with `migration` report retained even on failure), `--check`, `--strict` (promotes warnings to `ERR_MIGRATE_WARNING`, exit `1`), `-o/--output`, `-w/--write`, `--no-verify`, `--loose-equality`, and `--typeof-null`.
+- **`--describe`**: Keep `buildDescribeDocument` in `agent.go` synchronized with `helpText`, `checkHelpText`, `testHelpText`, `navHelpText`, `migrateHelpText`, `options.go`, and `coldmoon.ReservedKeywords()`.
 - **Experimental engine flags**: `--engine ast|vm|jit`, `--dump-bytecode`, `--dump-ir`, and `--jit-stats` configure `Agent.SetEngineConfig` cleanly (in `--json` mode, stats go into `engineStats` and dumps write into captured program stderr so CLI stderr stays empty).
-- **`migrate` subcommand**: `internal/cli/migrate.go` handles `coldmoon migrate [options] [path|-]` (dispatched from `Run` when the first token is `migrate`, or `--json migrate`), supports `--json` (`mode: "migrate"` with `migration` report), `--check`, `-o/--output`, `-w/--write`, `--no-verify`, `--loose-equality`, and `--typeof-null`. Keep it pure wrt `Invocation` streams and exit codes (`0`, `1`, `2`).
 - **REPL**: Continue on syntax/runtime/type errors and request continuation only when `Diagnostic.Incomplete` is true.
 - **Async rejections**: Drain unhandled promise rejections via `rejectionTracker` before returning from batch modes.
 

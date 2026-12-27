@@ -23,7 +23,7 @@ Coldmoon pairs a minimal, 26-keyword strict JavaScript core with native, `tsconf
   - Explicit module type syntax (`verbatimModuleSyntax`) with type-only imports omitted from the runtime module graph
   - Explicit ESM resolution with `.js`/`.mjs` → `.ts`/`.mts` fallback and seamless JS↔TS module interop
   - Zero extra reserved keywords; legacy TS forms (runtime `namespace`, CommonJS `import = require`/`export =`, `<Type>expr`, constructor parameter properties) are intentionally rejected
-- **Go-Embeddable Engine & Standalone CLI/REPL** — Separated language core (`coldmoon`), host bindings (`runtime`), and command boundary (`internal/cli`) with a typed, non-panicking `Diagnostic` seam, an Agent-owned event scheduler, a Realm-local `ModuleGraph`, a stateful WHATWG-style `console`, and a stateful JS/TS REPL.
+- **Go-Embeddable Engine & Standalone CLI/REPL** — Separated language core (`coldmoon`), batteries-included standard library (`std`), host bindings (`runtime`), and command boundary (`internal/cli`) with a typed, non-panicking `Diagnostic` seam, an Agent-owned event scheduler, a Realm-local `ModuleGraph`, a stateful WHATWG-style `console`, and a stateful JS/TS REPL.
 
 ## Quick Start
 
@@ -68,9 +68,15 @@ Usage:
   coldmoon [options] [file|-] [arguments...]
   coldmoon -e <code> [arguments...]
   coldmoon -p <code> [arguments...]
+  coldmoon check [options] [path...]
+  coldmoon test [options] [path...]
+  coldmoon nav <symbols|def|refs> [options] [path...]
   coldmoon migrate [options] [path|-]
 
 Subcommands:
+  check                         Syntax-check JS and type-check TS files or directories
+  test                          Discover and run std:testing test files in isolated Realms
+  nav                           Query symbols, definitions, and references in scoped files
   migrate                       Migrate standard JavaScript to Coldmoon strict JavaScript
 
 Options:
@@ -171,6 +177,7 @@ coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.j
 | `-o, --output <path>` | Write migrated output to a file or directory (conflicts with `-w`) |
 | `-w, --write` | Rewrite file(s) in place (conflicts with `-o` and `-`) |
 | `--check` | Migrate and verify without writing files |
+| `--strict` | Fail (exit `1`) with `ERR_MIGRATE_WARNING` when non-lowerable migration warnings are emitted |
 | `--no-verify` | Skip post-migration `coldmoon.CheckSourceDiagnostics` check |
 | `--input-type <script\|module>` | Verify migrated output as script or module |
 | `--loose-equality <helper\|strict>` | Lower `==`/`!=` via an ECMAScript helper (default) or directly to `===`/`!==` |
@@ -187,7 +194,8 @@ Handled rewrites include `var` → `let` (with scope-aware hoisting), `==`/`!=` 
 - **`setTimeout` / `clearTimeout`**: timer bindings backed by the Agent's scheduler.
 - **`process.argv`**: a mutable JavaScript Array populated as shown above. No other Node.js `process` API is provided.
 - **`print`, `assert`, `assertEqual`**: convenience non-standard globals for terminal scripts and tests.
-- **`FilesystemModuleLoader`**: resolves explicit ESM extensions (`.ts`, `.mts`, `.js`, `.mjs`) and, when a TypeScript module imports a `.js` or `.mjs` specifier whose exact file does not exist on disk, falls back to the sibling `.ts` or `.mts` file so both specifiers share one canonical `ModuleGraph` identity.
+- **`std:*` Standard Library** — 20 built-in ES modules in package `std` (14 pure/sandbox-safe modules including `std:result`, `std:assert`, `std:testing`, `std:collections`, `std:iter`, `std:path`, `std:bytes`, `std:strings`, `std:fmt`, `std:encoding`, `std:csv`, `std:url`, `std:crypto`, `std:math`, plus 6 capability-gated host modules: `std:time`, `std:env`, `std:io`, `std:fs`, `std:process`, `std:http`). See [docs/std.md](docs/std.md).
+- **`FilesystemModuleLoader`** — resolves explicit ESM extensions (`.ts`, `.mts`, `.js`, `.mjs`) and, when a TypeScript module imports a `.js` or `.mjs` specifier whose exact file does not exist on disk, falls back to the sibling `.ts` or `.mts` file so both specifiers share one canonical `ModuleGraph` identity.
 
 ## Embedding in Go
 
@@ -242,7 +250,14 @@ make race
 make cli-smoke
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) runs `make build` and `make cli-smoke`. Full verification (`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`) is enforced on pushes to `main` by `.githooks/pre-push`, which can be enabled locally with:
+For parser/checker/VM-JIT/std parser/migrate changes, you can also run:
+
+```bash
+make fuzz-smoke
+make bench
+```
+
+Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`) enforce the full gate (`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`). Weekly read-only fuzzing, benchmark, and deadcode routines run in `.github/workflows/routines.yml`. Enable the local hook with:
 
 ```bash
 git config core.hooksPath .githooks
@@ -250,8 +265,13 @@ git config core.hooksPath .githooks
 
 ## Documentation
 
+- [docs/PRODUCT.md](docs/PRODUCT.md) — Positioning, design principles, and explicit non-goals.
+- [docs/SECURITY.md](docs/SECURITY.md) — Threat model, trust boundaries, pure sandbox guarantees, and explicit non-goals.
 - [docs/language-modernization.md](docs/language-modernization.md) — Modernized strict JavaScript subset (26-keyword core, strict equality only, and removed legacy semantics).
 - [docs/typescript.md](docs/typescript.md) — Zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
+- [docs/std.md](docs/std.md) — Built-in `std:*` standard library (14 pure + 6 host-capability modules, capability sandboxing, and Go embedding).
+- [docs/embedding-and-bridge.md](docs/embedding-and-bridge.md) — Public Go embedding API, host capabilities, error/panic seam, JS/TS divergences, and ecosystem/Python bridge boundaries.
+- [docs/compatibility.md](docs/compatibility.md) — Compatibility regression suites (migration fixtures, 4 pure-ESM reference libraries, curated Test262 manifest, module/host/toolchain checks).
 - [docs/architecture.md](docs/architecture.md) — Runtime ownership, safe source execution boundary, scheduler invariants, and deep-module architecture.
 - [docs/agent-friendly.md](docs/agent-friendly.md) — Agent-friendly CLI (`--json`, `--describe`), [AGENTS.md](AGENTS.md), and `.agents/skills/`.
 
