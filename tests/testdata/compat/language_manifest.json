@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "description": "Curated Test262-aligned compatibility scope manifest for Coldmoon's modernized strict 26-keyword JS profile.",
+  "description": "Curated language compatibility scope manifest for Coldmoon's modernized strict 26-keyword JS/TS profile.",
   "cases": [
     {
       "id": "es/lexical-tdz",

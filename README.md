@@ -240,15 +240,13 @@ For Go embedders, `Source.Name` is diagnostic-only: it never participates in mod
 
 ## Development & Verification
 
-Run the checks locally with:
+Run the full verification gate locally with:
 
 ```bash
-go vet ./...
-make build
-make test
-make race
-make cli-smoke
+make verify
 ```
+
+That runs `make vet`, `make race`, and `make cli-smoke`. For quick local iteration without the race detector, run `make test`.
 
 For parser/checker/VM-JIT/std parser/migrate changes, you can also run:
 
@@ -257,7 +255,7 @@ make fuzz-smoke
 make bench
 ```
 
-Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`) enforce the full gate (`go vet ./...`, `make build`, `make test`, `make race`, and `make cli-smoke`). Weekly read-only fuzzing, benchmark, and deadcode routines run in `.github/workflows/routines.yml`. Enable the local hook with:
+Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`) enforce `make verify` (`make vet`, `make race`, and `make cli-smoke`). Weekly read-only fuzzing, benchmark, and deadcode routines run in `.github/workflows/routines.yml`. Enable the local hook with:
 
 ```bash
 git config core.hooksPath .githooks
@@ -271,7 +269,7 @@ git config core.hooksPath .githooks
 - [docs/typescript.md](docs/typescript.md) — Zero-config native TypeScript profile, `enum` support, module resolution contract, and built-in static type checker.
 - [docs/std.md](docs/std.md) — Built-in `std:*` standard library (14 pure + 6 host-capability modules, capability sandboxing, and Go embedding).
 - [docs/embedding-and-bridge.md](docs/embedding-and-bridge.md) — Public Go embedding API, host capabilities, error/panic seam, JS/TS divergences, and ecosystem/Python bridge boundaries.
-- [docs/compatibility.md](docs/compatibility.md) — Compatibility regression suites (migration fixtures, 4 pure-ESM reference libraries, curated Test262 manifest, module/host/toolchain checks).
+- [docs/compatibility.md](docs/compatibility.md) — Compatibility regression suites (migration fixtures, 4 pure-ESM reference libraries, curated language compatibility manifest, module/host/toolchain checks).
 - [docs/architecture.md](docs/architecture.md) — Runtime ownership, safe source execution boundary, scheduler invariants, and deep-module architecture.
 - [docs/agent-friendly.md](docs/agent-friendly.md) — Agent-friendly CLI (`--json`, `--describe`), [AGENTS.md](AGENTS.md), and `.agents/skills/`.
 

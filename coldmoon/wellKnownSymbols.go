@@ -5,7 +5,7 @@ import "sync"
 var WellKnownSymbols = map[WellKnownSymbolsKey]*SymbolValue{}
 
 // wellKnownSymbolsOnce guards the shared registry: NewAgent runs concurrently
-// in hosts such as the Test262 runner, and every agent must observe the same
+// in multi-agent hosts, and every agent must observe the same
 // well-known symbols without racing on the map.
 var wellKnownSymbolsOnce sync.Once
 

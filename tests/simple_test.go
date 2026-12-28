@@ -2,32 +2,12 @@ package tests
 
 import (
 	"fmt"
-	"os"
-	"path"
 	"testing"
 
 	cr "github.com/Seeingu/coldmoon/runtime"
 
 	. "github.com/Seeingu/coldmoon/coldmoon"
 )
-
-func testSource(t *testing.T, source string) {
-	agent := NewAgent()
-	InitializeConstants()
-	InitializeHostDefinedRealm(agent, nil)
-	realm := agent.CurrentRealm()
-	cr.RegisterTerminalRuntime(realm)
-	Evaluate(source, realm)
-}
-
-func testModule(t *testing.T, f string) {
-	agent := NewAgent()
-	InitializeConstants()
-	InitializeHostDefinedRealm(agent, nil)
-	realm := agent.CurrentRealm()
-	cr.RegisterTerminalRuntime(realm)
-	EvaluateModule(resolveTestdataPath(f), realm)
-}
 
 func TestSchedulerRunsTimerBeforeEvaluateReturns(t *testing.T) {
 	agent := NewAgent()
@@ -737,7 +717,7 @@ assertEqual(new Array("0").length, 1);`)
 }
 
 // TestArrayFromUsesCrossRealmConstructorPrototype verifies
-// GetPrototypeFromConstructor's cross-realm fallback without relying on Test262.
+// GetPrototypeFromConstructor's cross-realm fallback without relying on external test harnesses.
 func TestArrayFromUsesCrossRealmConstructorPrototype(t *testing.T) {
 	agent := NewAgent()
 	InitializeConstants()
@@ -1971,18 +1951,6 @@ assert(a === 3);
 `,
 	}
 	testNewSources(t, sourceTexts)
-}
-
-func testNewSources(t *testing.T, sourceTexts []string) {
-	for _, sourceText := range sourceTexts {
-		fmt.Println("Testing source:" + sourceText)
-		testSource(t, sourceText)
-	}
-}
-
-func resolveTestdataPath(f string) string {
-	dir, _ := os.Getwd()
-	return path.Join(dir, "..", "testdata", f)
 }
 
 func TestModule(t *testing.T) {

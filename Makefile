@@ -1,4 +1,4 @@
-.PHONY: build build-all test race fmt cli-smoke bench fuzz-smoke
+.PHONY: build build-all vet test race fmt cli-smoke verify bench fuzz-smoke
 
 BINARY := bin/coldmoon$(shell go env GOEXE)
 FUZZTIME ?= 3s
@@ -9,24 +9,25 @@ build:
 
 build-all: build
 
-test: coldmoon tests
+vet:
+	go vet ./...
+
+test:
 	go test ./...
 
-race: coldmoon tests
+race:
 	go test -race ./...
 
-fmt: coldmoon tests
+fmt:
 	gofumpt -w -l .
 
 cli-smoke: build
 	$(BINARY) --version
-	$(BINARY) --help
 	$(BINARY) --describe >/dev/null
-	$(BINARY) -e 'console.log("coldmoon cli smoke")'
 	$(BINARY) --json --ts -p 'const n: number = 42; n'
-	printf 'var x = 1; x == null;' | $(BINARY) migrate --json --check --input-type script - >/dev/null
 	$(BINARY) check --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
-	$(BINARY) nav symbols --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
+
+verify: vet race cli-smoke
 
 bench:
 	go test -bench=. -benchmem -run='^$$' ./coldmoon

@@ -101,7 +101,7 @@ func shouldSkipWalkDir(dirRoot, currentPath, name string) bool {
 		return false
 	}
 	switch name {
-	case ".git", "node_modules", "test262", "bin":
+	case ".git", "node_modules", "bin":
 		return true
 	}
 	return strings.HasPrefix(name, ".")

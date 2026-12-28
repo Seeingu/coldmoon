@@ -43,9 +43,7 @@ run_step() {
   "$@"
 }
 
-run_step "go vet" go vet ./...
-run_step "make build" make build
-run_step "make test" make test
+run_step "make vet" make vet
 run_step "make race" make race
 run_step "make cli-smoke" make cli-smoke
 

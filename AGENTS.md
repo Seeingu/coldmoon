@@ -6,10 +6,11 @@ Coldmoon is a Go (Go 1.26) modernized strict JavaScript and zero-config TypeScri
 
 Run exact repository commands instead of inventing flags:
 
+- Full verification gate (`vet` + `race` + `cli-smoke`): `make verify`
 - Build binary (`bin/coldmoon`): `make build`
-- Full tests: `make test` (`go test ./...`)
+- Fast local tests (no `-race`): `make test` (`go test ./...`)
 - Race detector: `make race` (`go test -race ./...`)
-- Static check: `go vet ./...`
+- Static check: `make vet` (`go vet ./...`)
 - CLI smoke checks: `make cli-smoke`
 - Benchmarks (with VM/JIT metrics): `make bench`
 - Fuzz smoke checks: `make fuzz-smoke`
@@ -24,7 +25,7 @@ Run exact repository commands instead of inventing flags:
 | --- | --- |
 | `coldmoon/` | Core language engine: tokenizer, parser, AST, static/runtime semantics, VM interpreter, objects, promises, `Scheduler`, `ModuleGraph`, `Source`/`Diagnostic`, and native TypeScript side-table (`ts_*.go`). No filesystem APIs. |
 | `std/` | Built-in `std:*` standard library: 14 pure modules (5 embedded strict TS + 9 Go-native with `.d.ts`) and 6 capability-gated host modules (`time`, `env`, `io`, `fs`, `process`, `http`) with isolated `std.Context`. See [docs/std.md](docs/std.md). |
-| `runtime/` | Host bindings: WHATWG `console`, `process.argv`, `setTimeout`/`clearTimeout`, `assert`/`assertEqual`, `print`, `FilesystemModuleLoader`, Test262 runner. |
+| `runtime/` | Host bindings: WHATWG `console`, `process.argv`, `setTimeout`/`clearTimeout`, `assert`/`assertEqual`, `print`, `FilesystemModuleLoader`. |
 | `internal/cli/` | Command-line & REPL boundary (`Run(Invocation) int`). See [internal/cli/AGENTS.md](internal/cli/AGENTS.md). |
 | `main.go` | Thin process entrypoint wiring OS streams, TTY state, and Go build version into `internal/cli.Run`. |
 | `pkg/` | Small generic Go utilities (`Queue`, `Stack`, slice helpers). |
@@ -32,7 +33,7 @@ Run exact repository commands instead of inventing flags:
 | `docs/` | Design docs: [PRODUCT.md](docs/PRODUCT.md), [SECURITY.md](docs/SECURITY.md), [architecture.md](docs/architecture.md), [language-modernization.md](docs/language-modernization.md), [typescript.md](docs/typescript.md), [std.md](docs/std.md), [agent-friendly.md](docs/agent-friendly.md), [embedding-and-bridge.md](docs/embedding-and-bridge.md), [compatibility.md](docs/compatibility.md). |
 | `.agents/skills/` | On-demand procedural skills (index below). |
 
-Do not scan or modify `test262/` (external submodule) unless explicitly asked. Do not commit `/bin/` or scratch files (`a.js`, `b.js`).
+Do not commit `/bin/` or scratch files (`a.js`, `b.js`).
 
 ## Critical Invariants & Gotchas
 
@@ -47,10 +48,10 @@ Do not scan or modify `test262/` (external submodule) unless explicitly asked. D
 
 ## Verification Gate
 
-Before finishing changes (mirrors `.githooks/pre-push` and `.github/workflows/build.yml`):
+Before finishing changes (mirrors `.githooks/pre-push` and `.github/workflows/build.yml`; runs `make vet`, `make race`, and `make cli-smoke`):
 
 ```bash
-go vet ./... && make build && make test && make race && make cli-smoke
+make verify
 ```
 
 Format modified Go files with `gofmt -w` (or `make fmt` if `gofumpt` is available). Whenever CLI flags, exit codes, keyword tables, or public APIs change, update the matching doc (`README.md`, `docs/*.md`, `internal/cli/agent.go`, and relevant skill).

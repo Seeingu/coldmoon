@@ -159,7 +159,7 @@ func TestSchedulerWaitsForTrackedTasksAndTheirJobs(t *testing.T) {
 }
 
 // TestConcurrentAgentsShareWellKnownSymbolsWithoutRacing guards the
-// initWellKnownSymbols registry: hosts such as the Test262 runner create
+// initWellKnownSymbols registry: concurrent multi-agent hosts create
 // agents in parallel, and the shared map must be populated once under -race.
 func TestConcurrentAgentsShareWellKnownSymbolsWithoutRacing(t *testing.T) {
 	const agents = 16

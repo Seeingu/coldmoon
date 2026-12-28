@@ -8,7 +8,6 @@ Coldmoon tracks compatibility across four independent, reproducible layers rathe
 | --- | --- |
 | `supported` / `pass` | Runs in Coldmoon's modernized strict profile and matches expected output (and live Node output when `COLDMOON_COMPARE_NODE=1`). |
 | `intentional_divergence` | Deliberately differs from legacy ECMAScript (for example `typeof null === "null"`, immutable globals, strict-only execution, contextual keywords). |
-| `skip` | Opt-in external suite not configured in the current environment (for example `COLDMOON_TEST262_ROOT` unset). |
 | `unsupported` | Explicitly outside Coldmoon scope (removed legacy JS syntax, excluded TS forms, CommonJS `require()`, Node native addons `.node`/N-API); must fail cleanly with a typed `*coldmoon.Diagnostic` rather than panicking. |
 
 ## Verification Layers
@@ -36,7 +35,7 @@ Four self-contained pure-ESM libraries with zero Node native addon dependencies:
 
 Node native addons (`.node` / N-API) and CommonJS `require()` are explicitly recorded as `unsupported`.
 
-### 3. Curated Test262 Scope Manifest (`tests/testdata/compat/test262_manifest.json`)
+### 3. Curated Language Scope Manifest (`tests/testdata/compat/language_manifest.json`)
 
 Offline manifest categorizing 33 representative cases across:
 
@@ -60,7 +59,4 @@ go test ./tests -run 'TestCompat' -v
 
 # Compare migration fixtures and pure-ESM libraries live against local `node`
 COLDMOON_COMPARE_NODE=1 go test ./tests -run 'TestCompat(MigrationFixtures|ESMLibraries)' -v
-
-# Opt-in external Test262 checkout check
-COLDMOON_TEST262_ROOT=/path/to/test262 go test ./tests -run TestCompatTest262ExternalSuite -v
 ```

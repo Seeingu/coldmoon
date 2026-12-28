@@ -18,33 +18,20 @@ Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on
    ```
    (If `gofumpt` is installed, you can run `make fmt` instead.)
 
-2. **Run the full pre-push gate**:
+2. **Run the full pre-push gate** (runs `make vet`, `make race`, and `make cli-smoke`):
    ```bash
-   go vet ./... && make build && make test && make race && make cli-smoke
+   make verify
    ```
 
-3. **Spot-check the live agent-friendly CLI contract**:
+3. **Targeted live CLI spot-checks** when modifying CLI contracts or the VM/JIT engine (most subcommand/contract checks are already covered by `cli-smoke`, `internal/cli/*_test.go`, and `tests/compat_test.go`):
    ```bash
-   ./bin/coldmoon --describe
-   ./bin/coldmoon --json -e 'console.log("ok"); console.error("warn");'
    ./bin/coldmoon --json --check --ts -e 'const a: number = "x"; const b: string = 1;'
    ./bin/coldmoon --json --bad
-   ./bin/coldmoon --json --ts --input-type module -e 'import { join } from "std:path"; import { ok, unwrap } from "std:result"; console.log(join("a", unwrap(ok("b"))));'
-   printf 'var x = 1; x == null;' | ./bin/coldmoon migrate --json --check --input-type script -
-   printf 'var x = 1; eval("x");' | ./bin/coldmoon migrate --json --check --strict --input-type script -
-   ./bin/coldmoon check --json tests/testdata/compat/esm_libs/tiny-router
-   ./bin/coldmoon nav symbols --json tests/testdata/compat/esm_libs/tiny-router
-   ./bin/coldmoon nav def --json --symbol createRouter tests/testdata/compat/esm_libs/tiny-router
-   ./bin/coldmoon nav refs --json --symbol createRouter tests/testdata/compat/esm_libs/tiny-router
    ./bin/coldmoon --json --engine jit --jit-stats -p 'function fib(n){ if (n <= 1) return n; return fib(n-1)+fib(n-2); } fib(16)'
    ```
    Expected:
-   - `--describe`: exit `0`, valid JSON, empty stderr, 26 sorted `reservedKeywords`, 20 `stdModules`.
-   - `--json -e`: exit `0`, `ok: true`, captured `stdout`/`stderr`, empty CLI stderr.
    - `--json --check --ts`: exit `1`, `ok: false`, `>= 2` `ERR_TYPE` diagnostics with spans and hints, empty CLI stderr.
    - `--json --bad`: exit `2`, `ok: false`, `ERR_USAGE` with hint, empty CLI stderr.
-   - `std:*` pure TS module check: exit `0`, `ok: true`, `stdout` contains joined path (`a/b` or platform sep), empty CLI stderr.
-   - `migrate --json --check`: exit `0`, `ok: true`, `mode: "migrate"`, `migration.verified: true`, empty CLI stderr.
    - `--engine jit --jit-stats`: exit `0`, `ok: true`, `result.value == 987`, `engineStats.jitCompiled >= 1`, `engineStats.jitDeopts == 0`, empty CLI stderr.
 
 4. **Check documentation sync** if any of these changed:
@@ -66,4 +53,4 @@ Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on
    ```bash
    git status --short
    ```
-   Confirm no untracked temp files, no leftover `testdata/fuzz/` crash files, no edits under `test262/`, and no unintended changes to `a.js` / `b.js` or `/bin/`.
+   Confirm no untracked temp files, no leftover `testdata/fuzz/` crash files, and no unintended changes to `a.js` / `b.js` or `/bin/`.

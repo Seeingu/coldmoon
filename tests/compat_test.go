@@ -331,3 +331,83 @@ func TestCompatToolchainPipeline(t *testing.T) {
 		t.Fatalf("run demo failed: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
 	}
 }
+
+type languageManifest struct {
+	SchemaVersion string                 `json:"schemaVersion"`
+	Description   string                 `json:"description"`
+	Cases         []languageManifestCase `json:"cases"`
+}
+
+type languageManifestCase struct {
+	ID             string `json:"id"`
+	Area           string `json:"area"`
+	Status         string `json:"status"` // "supported" | "intentional_divergence" | "unsupported"
+	Syntax         string `json:"syntax,omitempty"`
+	ExpectCategory string `json:"expectCategory,omitempty"`
+	Note           string `json:"note,omitempty"`
+	Code           string `json:"code"`
+}
+
+func TestCompatLanguageManifest(t *testing.T) {
+	manifestPath := filepath.Join("testdata", "compat", "language_manifest.json")
+	raw, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	var manifest languageManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("parse manifest: %v", err)
+	}
+
+	var supported, divergent, unsupported int
+	for _, tc := range manifest.Cases {
+		tc := tc
+		t.Run(tc.ID, func(t *testing.T) {
+			coldmoon.InitializeConstants()
+			agent := coldmoon.NewAgent()
+			coldmoon.InitializeHostDefinedRealm(agent, nil)
+			realm := agent.CurrentRealm()
+			runtime.RegisterTerminalRuntime(realm)
+
+			syntax := coldmoon.SyntaxJS
+			if tc.Syntax == "ts" {
+				syntax = coldmoon.SyntaxTS
+			}
+			_, evalErr := coldmoon.EvaluateSource(coldmoon.Source{
+				Text:   tc.Code,
+				Name:   tc.ID,
+				Kind:   coldmoon.SourceScript,
+				Syntax: syntax,
+			}, realm)
+
+			switch tc.Status {
+			case "supported":
+				if evalErr != nil {
+					t.Fatalf("supported case %s failed: %v", tc.ID, evalErr)
+				}
+				supported++
+			case "intentional_divergence":
+				if evalErr != nil {
+					t.Fatalf("intentional_divergence case %s failed: %v", tc.ID, evalErr)
+				}
+				divergent++
+			case "unsupported":
+				if evalErr == nil {
+					t.Fatalf("unsupported case %s unexpectedly succeeded", tc.ID)
+				}
+				diag, ok := evalErr.(*coldmoon.Diagnostic)
+				if !ok {
+					t.Fatalf("unsupported case %s returned non-Diagnostic %T: %v", tc.ID, evalErr, evalErr)
+				}
+				if tc.ExpectCategory != "" && string(diag.Category) != tc.ExpectCategory {
+					t.Fatalf("unsupported case %s category = %q, want %q (err=%v)", tc.ID, diag.Category, tc.ExpectCategory, diag)
+				}
+				unsupported++
+			default:
+				t.Fatalf("unknown manifest status %q", tc.Status)
+			}
+		})
+	}
+	t.Logf("language manifest summary: supported=%d intentional_divergence=%d unsupported=%d total=%d",
+		supported, divergent, unsupported, len(manifest.Cases))
+}

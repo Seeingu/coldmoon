@@ -22,7 +22,6 @@
 | `moduleLoader.go` | `FilesystemModuleLoader` with `.js`/`.mjs` → `.ts`/`.mts` fallback for TS referrers |
 | `timer.go` | `setTimeout` / `clearTimeout` clamped to `[0, 2^31-1]` ms on `Agent.Scheduler` |
 | `assert.go` | Non-standard `assert` / `assertEqual` throwing Error `Value` panics |
-| `test262.go` | Opt-in `Test262Suite` / `Test262Runner` lifecycle |
 
 ## `internal/cli/` & `main.go`
 
@@ -39,4 +38,5 @@
 
 - `tests/modernization_test.go`: 26-keyword strict JS profile, contextual keywords, disabled `==`/`!=` and legacy syntax.
 - `tests/typescript_test.go`: end-to-end TypeScript parsing, enum runtime, narrowing, generics, cyclic module checking.
-- `tests/simple_test.go`, `tests/code_review_p0_test.go`, `tests/code_review_p1_test.go`, `tests/runtime_hardening_test.go`: runtime and scheduler regressions.
+- `tests/simple_test.go`, `tests/language_syntax_test.go`, `tests/builtins_test.go`, `tests/runtime_regression_test.go`, `tests/async_iterators_test.go`: runtime, syntax, builtin, async, and scheduler regressions.
+- `tests/compat_test.go`, `tests/embedding_bridge_test.go`: migration fixtures, pure-ESM reference libraries, curated language compatibility manifest, module/host/toolchain checks, and Go embedding contracts.
