@@ -98,7 +98,7 @@ func ToInt32(agent *Agent, value Value) (co Completion[JSInt]) {
 	if isAbrupt {
 		return rt
 	}
-	if !number.IsFinite() || number.Data == 0 {
+	if number.IsNaN() || !number.IsFinite() || number.Data == 0 {
 		co.value = 0
 		return
 	}
