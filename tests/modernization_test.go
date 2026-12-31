@@ -472,5 +472,10 @@ assert(Number.isNaN(parseInt("   ")));
 assert(Number.isNaN(parseInt("-")));
 assert(Number.isNaN(parseInt("+")));
 assertEqual(parseInt("42"), 42);
+assertEqual(parseInt("42", undefined), 42);
+assertEqual(parseInt("42", NaN), 42);
+assertEqual(parseInt("42", 10), 42);
+assertEqual(parseInt("0x2a"), 42);
+assertEqual(parseInt("0x2a", 16), 42);
 `)
 }
