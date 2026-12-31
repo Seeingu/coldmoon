@@ -124,6 +124,10 @@ func (o *Object) propertyStorage() *PropertyStorage {
 	return &o.data.propertyStorage
 }
 
+func (o *Object) baseObject() *Object {
+	return o
+}
+
 func (o *Object) IsOrdinary() bool {
 	methods := o.internalMethods()
 	usesOrdinaryEssentialMethods := pkg.FuncEqual(methods.GetPrototypeOf, InternalGetPrototypeOf) &&

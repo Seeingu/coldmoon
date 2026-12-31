@@ -1,6 +1,10 @@
 package tests
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/Seeingu/coldmoon/coldmoon"
+)
 
 func TestAtomicsIntegerOperationsAndWaitResults(t *testing.T) {
 	testSource(t, `
@@ -105,6 +109,263 @@ const serialized = JSON.stringify(
 
 assertEqual(serialized, "\"\\u0000\\u001fregular😀\"");
 `)
+}
+
+func TestJSONParseAndStringifySpecCompliance(t *testing.T) {
+	testSource(t, `
+// Prototype and nested structure
+const empty = JSON.parse("{}");
+assertEqual(Object.getPrototypeOf(empty), Object.prototype);
+const parsed = JSON.parse('{"a":1,"b":[2,3]}');
+assertEqual(parsed.a, 1);
+assertEqual(parsed.b.length, 2);
+assertEqual(parsed.b[0], 2);
+assertEqual(parsed.b[1], 3);
+
+// Reviver drops __proto__ cleanly
+const revived = JSON.parse('{"a":1,"__proto__":{"x":1}}', (k, v) => k === "__proto__" ? undefined : v);
+assertEqual(revived.a, 1);
+assertEqual(Object.hasOwn(revived, "__proto__"), false);
+
+// Malformed inputs throw SyntaxError without hanging
+for (const bad of ["{bad", "[1,", "", "1 2", '{"a":}']) {
+  let caught = false;
+  try {
+    JSON.parse(bad);
+  } catch (e) {
+    caught = e instanceof SyntaxError;
+  }
+  assert(caught, "expected SyntaxError for: " + bad);
+}
+
+// Compact default stringify
+assertEqual(JSON.stringify({ a: 1, b: [2, 3] }), '{"a":1,"b":[2,3]}');
+assertEqual(JSON.stringify([1, 2, 3]), '[1,2,3]');
+assertEqual(JSON.stringify({}), '{}');
+assertEqual(JSON.stringify([]), '[]');
+
+// Numeric and string space formatting
+assertEqual(JSON.stringify({ a: 1, b: [2] }, null, 2), '{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
+assertEqual(JSON.stringify({ a: 1 }, null, 0), '{"a":1}');
+assertEqual(JSON.stringify({ a: 1 }, null, "\t"), '{\n\t"a": 1\n}');
+assertEqual(JSON.stringify({ a: 1 }, null, 20), '{\n          "a": 1\n}');
+
+// Non-finite numbers and top-level unserializable values
+assertEqual(JSON.stringify(NaN), "null");
+assertEqual(JSON.stringify(Infinity), "null");
+assertEqual(JSON.stringify(-Infinity), "null");
+assertEqual(JSON.stringify(undefined), undefined);
+assertEqual(JSON.stringify(() => 1), undefined);
+assertEqual(JSON.stringify(""), '""');
+
+// Circular structures throw TypeError (not Go panic)
+const cyc = {};
+cyc.self = cyc;
+let cycErr = false;
+try {
+  JSON.stringify(cyc);
+} catch (e) {
+  cycErr = e instanceof TypeError;
+}
+assert(cycErr, "expected TypeError for circular object");
+
+const cycArr = [];
+cycArr.push(cycArr);
+let cycArrErr = false;
+try {
+  JSON.stringify(cycArr);
+} catch (e) {
+  cycArrErr = e instanceof TypeError;
+}
+assert(cycArrErr, "expected TypeError for circular array");
+`)
+}
+
+func TestCompatFixesAndWeakCollections(t *testing.T) {
+	testSource(t, `
+// 1. String.prototype.matchAll (global, named groups, empty match progression, non-global TypeError)
+const matches = [..."a1b2".matchAll(/(?<ch>[a-z])(?<num>\d)/g)];
+assertEqual(matches.length, 2);
+assertEqual(matches[0].groups.ch, "a");
+assertEqual(matches[1].groups.num, "2");
+const emptyMatches = [..."ab".matchAll(/(?:)/g)];
+assertEqual(emptyMatches.length, 3);
+let nonGlobalThrew = false;
+try { "abc".matchAll(/a/); } catch (e) { nonGlobalThrew = e instanceof TypeError; }
+assert(nonGlobalThrew, "matchAll without g should throw TypeError");
+
+// 2. TypedArray.prototype.set and subarray (including shared buffer & JS RangeError)
+const dst = new Uint8Array(5);
+dst.set([10, 20, 30], 1);
+assertEqual(dst.join(","), "0,10,20,30,0");
+const sub = dst.subarray(1, 4);
+assertEqual(sub.length, 3);
+sub[1] = 99;
+assertEqual(dst[2], 99);
+let oobSet = false;
+try { dst.set([1, 2, 3], 4); } catch (e) { oobSet = e instanceof RangeError; }
+assert(oobSet, "out-of-bounds TypedArray.set should throw RangeError");
+
+// 3. Class static blocks: declaration ordering, private static access, exception propagation
+const order = [];
+class Ordered {
+  static #secret = 10;
+  static a = (order.push("a"), 1);
+  static {
+    order.push("b");
+    this.b = this.a + Ordered.#secret;
+  }
+  static c = (order.push("c"), Ordered.b + 1);
+}
+assertEqual(order.join(","), "a,b,c");
+assertEqual(Ordered.b, 11);
+assertEqual(Ordered.c, 12);
+let staticThrew = false;
+try {
+  class Boom { static { throw new RangeError("boom"); } }
+  assert(Boom !== undefined);
+} catch (e) {
+  staticThrew = e instanceof RangeError && e.message === "boom";
+}
+assert(staticThrew, "throwing static block should propagate JS exception");
+
+// 4. DataView signed/unsigned/float/bigint in big- and little-endian
+const dvBuf = new ArrayBuffer(28);
+const dv = new DataView(dvBuf);
+dv.setInt8(0, -5);
+dv.setUint8(1, 250);
+dv.setInt16(2, -1234, false);
+dv.setInt16(4, -1234, true);
+dv.setUint16(6, 0x1234, true);
+dv.setInt32(8, -100000, true);
+dv.setUint32(12, 0x12345678, false);
+dv.setFloat64(16, 3.25, true);
+assertEqual(dv.getInt8(0), -5);
+assertEqual(dv.getUint8(1), 250);
+assertEqual(dv.getInt16(2, false), -1234);
+assertEqual(dv.getInt16(4, true), -1234);
+assertEqual(dv.getUint16(6, true), 0x1234);
+assertEqual(dv.getInt32(8, true), -100000);
+assertEqual(dv.getUint32(12, false), 0x12345678);
+assertEqual(dv.getFloat64(16, true), 3.25);
+const dvU8 = new Uint8Array(dvBuf);
+assertEqual(dvU8[6], 0x34);
+assertEqual(dvU8[7], 0x12);
+let dvOOB = false;
+try { dv.getUint32(26, true); } catch (e) { dvOOB = e instanceof RangeError; }
+assert(dvOOB, "DataView out-of-bounds should throw RangeError");
+
+// 5. RegExp i, m, s flags combined
+assert(/^hello.world$/ims.test("HELLO\nWORLD"));
+assert(!/^hello.world$/im.test("HELLO\nWORLD"));
+
+// 6. Function.length with defaults and rest params
+assertEqual((function(a, b) {}).length, 2);
+assertEqual((function(a, b = 1, c) {}).length, 1);
+assertEqual((function(a, ...rest) {}).length, 1);
+assertEqual((function({ a } = {}) {}).length, 0);
+
+// 7. String.prototype.at
+assertEqual("abc".at(0), "a");
+assertEqual("abc".at(-1), "c");
+assertEqual("abc".at(-3), "a");
+assertEqual("abc".at(-4), undefined);
+assertEqual("abc".at(3), undefined);
+assertEqual("abc".at(Infinity), undefined);
+assertEqual("abc".at(-Infinity), undefined);
+assertEqual("abc".at(NaN), "a");
+
+// 8. Math.hypot
+assertEqual(Math.hypot(), 0);
+assertEqual(Math.hypot(-3, -4), 5);
+assertEqual(Math.hypot(3, 4, 12), 13);
+assertEqual(Math.hypot(Infinity, NaN), Infinity);
+assert(Number.isNaN(Math.hypot(NaN, 1)));
+assert(Math.abs(Math.hypot(1e200, 1e200) - Math.SQRT2 * 1e200) < 1e186);
+
+// 9. Promise.withResolvers
+const wr1 = Promise.withResolvers();
+wr1.promise.then((v) => assertEqual(v, 77));
+wr1.resolve(77);
+const wr2 = Promise.withResolvers();
+wr2.promise.catch((e) => assertEqual(e.message, "fail"));
+wr2.reject(new Error("fail"));
+
+// 10. WeakMap, WeakSet, WeakRef (objects + non-registered symbols; primitives & Symbol.for rejected)
+const objKey = { id: 1 };
+const symKey = Symbol("local");
+const regSym = Symbol.for("cm.weak.registered");
+const wm = new WeakMap([[objKey, "ok"]]);
+wm.set(symKey, "sym");
+assertEqual(wm.get(objKey), "ok");
+assertEqual(wm.get(symKey), "sym");
+assertEqual(wm.get(123), undefined);
+assertEqual(wm.has(regSym), false);
+assertEqual(wm.delete(objKey), true);
+assertEqual(wm.has(objKey), false);
+assertEqual(Object.prototype.toString.call(wm), "[object WeakMap]");
+for (const bad of [1, "x", null, undefined, regSym]) {
+  let threw = false;
+  try { wm.set(bad, 1); } catch (e) { threw = e instanceof TypeError; }
+  assert(threw, "WeakMap.set must reject invalid key");
+}
+
+const ws = new WeakSet([objKey]);
+ws.add(symKey);
+assert(ws.has(objKey) && ws.has(symKey));
+assertEqual(ws.has("str"), false);
+assertEqual(ws.delete(objKey), true);
+assertEqual(ws.has(objKey), false);
+assertEqual(Object.prototype.toString.call(ws), "[object WeakSet]");
+let wsThrew = false;
+try { ws.add(regSym); } catch (e) { wsThrew = e instanceof TypeError; }
+assert(wsThrew, "WeakSet.add must reject registered symbol");
+
+const wrObj = { v: 99 };
+const ref = new WeakRef(wrObj);
+assertEqual(ref.deref(), wrObj);
+const symRef = new WeakRef(symKey);
+assertEqual(symRef.deref(), symKey);
+assertEqual(Object.prototype.toString.call(ref), "[object WeakRef]");
+let wrThrew = false;
+try { new WeakRef(regSym); } catch (e) { wrThrew = e instanceof TypeError; }
+assert(wrThrew, "new WeakRef must reject registered symbol");
+`)
+
+	// Ensure leading-zero decimal/octal literals are rejected at parse time, while 0/0n/0.5/0e3/0o755 remain valid.
+	for _, bad := range []string{"0755", "08", "00", "01.5", "0_1", "0123n"} {
+		err := coldmoon.CheckSource(coldmoon.Source{Text: bad, Name: bad, Kind: coldmoon.SourceScript}, nil)
+		if err == nil {
+			t.Fatalf("expected SyntaxError for leading-zero literal %q", bad)
+		}
+	}
+	for _, okSrc := range []string{"0", "0n", "0.5", "0.", "0e3", "0o755"} {
+		if err := coldmoon.CheckSource(coldmoon.Source{Text: okSrc, Name: okSrc, Kind: coldmoon.SourceScript}, nil); err != nil {
+			t.Fatalf("valid numeric literal %q failed: %v", okSrc, err)
+		}
+	}
+
+	// Ensure Promise.withResolvers<number>(), WeakMap, WeakSet, WeakRef type-check in TS mode.
+	tsSrc := `
+const { promise, resolve } = Promise.withResolvers<number>();
+resolve(42);
+const m = new WeakMap<object, number>();
+const k = {};
+m.set(k, 1);
+const v: number | undefined = m.get(k);
+const s = new WeakSet<object>([k]);
+const has: boolean = s.has(k);
+const r = new WeakRef<object>(k);
+const d: object | undefined = r.deref();
+`
+	if diags := coldmoon.CheckSourceDiagnostics(coldmoon.Source{
+		Text:   tsSrc,
+		Name:   "weak_and_wr.ts",
+		Kind:   coldmoon.SourceScript,
+		Syntax: coldmoon.SyntaxTS,
+	}, nil); len(diags) > 0 {
+		t.Fatalf("unexpected TS diagnostics: %+v", diags)
+	}
 }
 
 // TestRegExpSourceReturnsEscapedPattern verifies the observable source getter

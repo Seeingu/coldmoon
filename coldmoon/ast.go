@@ -4199,13 +4199,21 @@ func (f *FormalParameters) BoundNames() (l []IdentifierName) {
 
 // 15.1.5
 func (f *FormalParameters) ExpectedArgumentCount() JSInt {
-	l := JSInt(len(f.Items))
-	if l > 0 {
-		if _, ok := f.Items[l-1].(*FormalParameterFunctionRestParameter); ok {
-			return l - 1
+	var count JSInt
+	for _, item := range f.Items {
+		switch fp := item.(type) {
+		case *FormalParameterFunctionRestParameter:
+			return count
+		case *FormalParameter:
+			if fp.BindingElement != nil && fp.BindingElement.HasInitializer() {
+				return count
+			}
+			count++
+		default:
+			count++
 		}
 	}
-	return l
+	return count
 }
 
 func (f *FormalParameters) String() string {
@@ -4633,6 +4641,10 @@ type BindingElement struct {
 }
 
 var _ RuntimeSemanticsBindingInitialization = (*BindingElement)(nil)
+
+func (b *BindingElement) HasInitializer() bool {
+	return b.Initializer != nil || (b.SingleNameBinding != nil && b.SingleNameBinding.Initializer != nil)
+}
 
 func (b *BindingElement) IsSimpleParameterList() bool {
 	return b.SingleNameBinding != nil && b.SingleNameBinding.Initializer == nil
@@ -6108,8 +6120,11 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 
 	instanceFields := make([]*ClassFieldDefinition, 0)
 
-	staticClassFields := make([]*ClassFieldDefinition, 0)
-	staticStaticBlocks := make([]*ClassStaticBlockDefinition, 0)
+	type classStaticElement struct {
+		field *ClassFieldDefinition
+		block *ClassStaticBlockDefinition
+	}
+	staticElements := make([]classStaticElement, 0)
 
 	// 25.
 	for _, classElement := range elements {
@@ -6132,10 +6147,10 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 			if !ClassElementIsStatic(classElement) {
 				instanceFields = append(instanceFields, result.classFieldDefinition)
 			} else {
-				staticClassFields = append(staticClassFields, result.classFieldDefinition)
+				staticElements = append(staticElements, classStaticElement{field: result.classFieldDefinition})
 			}
 		} else if result.staticBlockDefinition != nil {
-			staticStaticBlocks = append(staticStaticBlocks, result.staticBlockDefinition)
+			staticElements = append(staticElements, classStaticElement{block: result.staticBlockDefinition})
 		} else if result.privateElement != nil {
 			pme := result.privateElement
 			Assert(pme.Kind == PrivateElementKindMethod || pme.Kind == PrivateElementKindAccessor)
@@ -6199,11 +6214,16 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 	for _, method := range staticPrivateMethods.Data() {
 		function.PrivateMethodOrAccessorAdd(method)
 	}
-	for _, element := range staticClassFields {
-		function.DefineField(element)
-	}
-	for _, block := range staticStaticBlocks {
-		block.BodyFunction.Call(function.ToValue(), nil)
+	for _, el := range staticElements {
+		if el.field != nil {
+			function.DefineField(el.field)
+		} else if el.block != nil {
+			blockCompletion := el.block.BodyFunction.Call(function.ToValue(), nil)
+			if blockCompletion.IsAbrupt() {
+				agent.RunningExecutionContext().ECMAScriptCode.PrivateEnvironment = outerPrivateEnvironment
+				return CompletionFrom(returnCompletion, blockCompletion)
+			}
+		}
 	}
 
 	agent.RunningExecutionContext().ECMAScriptCode.PrivateEnvironment = outerPrivateEnvironment
@@ -6307,6 +6327,8 @@ func ClassElementIsStatic(c ClassElement) bool {
 		return ce.IsStatic
 	case *ClassElementMethodDefinition:
 		return ce.IsStatic
+	case *ClassElementStaticBlock:
+		return true
 	default:
 		return false
 	}
@@ -6319,8 +6341,42 @@ type ClassElementStaticBlock struct {
 	StatementList StatementList
 }
 
+var _ RuntimeSemanticsClassElementEvaluation = (*ClassElementStaticBlock)(nil)
+
 func (c *ClassElementStaticBlock) ClassElementKind() ClassElementKind {
 	return ClassElementKindNonConstructorMethod
+}
+
+func (c *ClassElementStaticBlock) ClassElementEvaluation(vm *VM, homeObject ObjectType) (co Completion[*classEvaluationResult]) {
+	agent := vm.agent
+	realm := agent.CurrentRealm()
+	lex := agent.RunningExecutionContext().ECMAScriptCode.LexicalEnvironment
+	privateEnv := agent.RunningExecutionContext().ECMAScriptCode.PrivateEnvironment
+	body := &FunctionBody{
+		StatementList: c.StatementList,
+		Type:          FunctionTypeNormal,
+	}
+	bodyFunction := OrdinaryFunctionCreate(
+		agent,
+		realm.Intrinsics.FunctionPrototype,
+		"",
+		&FormalParameters{},
+		body,
+		functionCreateThisModeNonLexical,
+		lex,
+		privateEnv,
+	)
+	MakeMethod(bodyFunction, homeObject)
+	co.value = &classEvaluationResult{
+		staticBlockDefinition: &ClassStaticBlockDefinition{
+			BodyFunction: bodyFunction,
+		},
+	}
+	return
+}
+
+func (c *ClassElementStaticBlock) String() string {
+	return "static { ... }"
 }
 
 // MARK: - ClassElement: FieldDefinition, StaticFieldDefinition

@@ -123,10 +123,11 @@ func NewDataViewPrototype(realm *Realm) ObjectType {
 		Getter: buffer,
 	})
 	byteLength := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
 		o := RequireInternalSlot[*DataView](this)
 		viewRecord := MakeDataViewWithBufferWitnessRecord(o, SeqCst)
 		if IsViewOutOfBounds(viewRecord) {
-			panic("RangeError")
+			return co.ThrowRangeError(agent, "DataView is out of bounds")
 		}
 		size := GetViewByteLength(viewRecord)
 		return NewNumberValue(size.ToNumber())
@@ -135,10 +136,11 @@ func NewDataViewPrototype(realm *Realm) ObjectType {
 		Getter: byteLength,
 	})
 	byteOffset := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
 		o := RequireInternalSlot[*DataView](this)
 		viewRecord := MakeDataViewWithBufferWitnessRecord(o, SeqCst)
 		if IsViewOutOfBounds(viewRecord) {
-			panic("RangeError")
+			return co.ThrowRangeError(agent, "DataView is out of bounds")
 		}
 		offset := o.ByteOffset
 		return NewNumberValue(offset.ToNumber())
@@ -148,84 +150,64 @@ func NewDataViewPrototype(realm *Realm) ObjectType {
 	})
 
 	getBigInt64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 8)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameBigInt64)
 	}
 	getBigUint64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 8)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameBigUint64)
 	}
 	getFloat32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 4)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameFloat32)
 	}
 	getFloat64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 8)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameFloat64)
 	}
 	getInt8 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 1)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), UndefinedValue, TypedArrayNameInt8)
 	}
 	getInt16 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 2)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameInt16)
 	}
 	getInt32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 4)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameInt32)
 	}
 	getUint8 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 1)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), UndefinedValue, TypedArrayNameUint8)
 	}
 	getUint16 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 2)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameUint16)
 	}
 	getUint32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := GetViewValue(agent, this, argumentAt(args, 0), 4)
-		return value
+		return GetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), TypedArrayNameUint32)
 	}
 	setBigInt64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 8)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameBigInt64)
 	}
 	setBigUint64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 8)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameBigUint64)
 	}
 	setFloat32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 4)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameFloat32)
 	}
 	setFloat64 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 8)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameFloat64)
 	}
 	setInt8 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 1)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), UndefinedValue, TypedArrayNameInt8)
 	}
 	setInt16 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 2)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameInt16)
 	}
 	setInt32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 4)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameInt32)
 	}
 	setUint8 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 1)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), UndefinedValue, TypedArrayNameUint8)
 	}
 	setUint16 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 2)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameUint16)
 	}
 	setUint32 := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), 4)
-		return value
+		return SetViewValue(agent, this, argumentAt(args, 0), argumentAt(args, 1), argumentAt(args, 2), TypedArrayNameUint32)
 	}
 
 	object.defineBuiltinFunction(realm, CMString("getBigInt64"), getBigInt64, 2)
@@ -296,12 +278,19 @@ func GetViewByteLength(viewRecord *DataViewWithBufferWitnessRecord) JSInt {
 }
 
 // 25.3.1.5
-func GetViewValue(agent *Agent, viewValue Value, requestIndex Value, size JSInt) (co CompletionValue) {
+func GetViewValue(
+	agent *Agent,
+	viewValue Value,
+	requestIndex Value,
+	isLittleEndian Value,
+	elementType TypedArrayName,
+) (co CompletionValue) {
 	view := RequireInternalSlot[*DataView](viewValue)
 	getIndex, isAbrupt, rt := ReturnIfAbrupt(ToIndex(agent, requestIndex), co)
 	if isAbrupt {
 		return rt
 	}
+	littleEndian := !IsUndefinedOrNil(isLittleEndian) && isLittleEndian.ToBoolean()
 	viewOffset := view.ByteOffset
 	viewRecord := MakeDataViewWithBufferWitnessRecord(view, SeqCst)
 	if IsViewOutOfBounds(viewRecord) {
@@ -309,14 +298,21 @@ func GetViewValue(agent *Agent, viewValue Value, requestIndex Value, size JSInt)
 		return
 	}
 	viewSize := GetViewByteLength(viewRecord)
-	elementSize := size
+	elementSize := getTypedArraySizeFromName(elementType)
 	if getIndex+elementSize > viewSize {
 		co.err = agent.ThrowException(RangeError, "DataView is out of bounds")
 		return
 	}
 	bufferIndex := getIndex + viewOffset
-	v := GetValueFromBuffer(agent, view.ViewedArrayBuffer, bufferIndex, size, false, SeqCst)
-	co.value = NewNumberValue(JSNumber(v))
+	block := view.ViewedArrayBuffer.Data()
+	var rawBytes []byte
+	if IsSharedArrayBuffer(view.ViewedArrayBuffer) {
+		rawBytes = GetRawBytesFromSharedBlock(block, bufferIndex, elementSize, false, SeqCst)
+	} else {
+		rawBytes = block.Slice(bufferIndex, bufferIndex+elementSize)
+	}
+	raw := RawBytesToNumeric(elementSize, rawBytes, littleEndian)
+	co.value = typedArrayValueFromRaw(elementType, raw)
 	return
 }
 
@@ -327,41 +323,44 @@ func SetViewValue(
 	viewValue Value,
 	requestIndex Value,
 	value Value,
-	size JSInt,
+	isLittleEndian Value,
+	elementType TypedArrayName,
 ) (co CompletionValue) {
 	view := RequireInternalSlot[*DataView](viewValue)
 	setIndex, isAbrupt, rt := ReturnIfAbrupt(ToIndex(agent, requestIndex), co)
 	if isAbrupt {
 		return rt
 	}
-	viewOffset := view.ByteOffset
-	viewRecord := MakeDataViewWithBufferWitnessRecord(view, SeqCst)
-	var numberValue JSNumber
-	if IsBigIntElementType(size) {
+	var numValue Value
+	if elementType == TypedArrayNameBigInt64 || elementType == TypedArrayNameBigUint64 {
 		bi, isAbrupt, rt := ReturnIfAbrupt(ToBigInt(agent, value), co)
 		if isAbrupt {
 			return rt
 		}
-		numberValue = JSNumber(bi.Data.Uint64())
+		numValue = bi
 	} else {
 		n, isAbrupt, rt := ReturnIfAbrupt(value.ToNumber(agent), co)
 		if isAbrupt {
 			return rt
 		}
-		numberValue = n.Data
+		numValue = n
 	}
+	littleEndian := !IsUndefinedOrNil(isLittleEndian) && isLittleEndian.ToBoolean()
+	viewOffset := view.ByteOffset
+	viewRecord := MakeDataViewWithBufferWitnessRecord(view, SeqCst)
 	if IsViewOutOfBounds(viewRecord) {
 		co.err = agent.ThrowException(RangeError, "DataView is out of bounds")
 		return
 	}
 	viewSize := GetViewByteLength(viewRecord)
-	elementSize := size
+	elementSize := getTypedArraySizeFromName(elementType)
 	if setIndex+elementSize > viewSize {
 		co.err = agent.ThrowException(RangeError, "DataView is out of bounds")
 		return
 	}
 	bufferIndex := setIndex + viewOffset
-	SetValueInBuffer(agent, view.ViewedArrayBuffer, bufferIndex, NewNumberValue(numberValue), size, false, SeqCst)
+	rawBytes := NumericToRawBytes(numValue, elementType, littleEndian)
+	view.ViewedArrayBuffer.Data().Set(bufferIndex, rawBytes)
 	co.value = UndefinedValue
 	return
 }

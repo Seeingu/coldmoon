@@ -28,11 +28,35 @@ func runWithNodeIfEnabled(t *testing.T, entryPath string) (string, bool) {
 		return "", false
 	}
 	cmd := exec.Command(nodePath, entryPath)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("node execution failed for %s: %v\noutput:\n%s", entryPath, err, string(out))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("node execution failed for %s: %v\nstdout:\n%s\nstderr:\n%s", entryPath, err, stdout.String(), stderr.String())
 	}
-	return string(out), true
+	return stdout.String(), true
+}
+
+const nodeAssertPrelude = `const assert = (c, m) => { if (!c) throw new Error(m || "assertion failed"); };
+const assertEqual = (a, b, m) => { if (a !== b) throw new Error(m || ("expected " + String(a) + " === " + String(b))); };
+`
+
+func runNodeSnippetIfEnabled(t *testing.T, id, code string) {
+	t.Helper()
+	if os.Getenv("COLDMOON_COMPARE_NODE") != "1" {
+		return
+	}
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		return
+	}
+	cmd := exec.Command(nodePath, "-e", nodeAssertPrelude+code)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("node snippet %s failed: %v\nstdout:\n%s\nstderr:\n%s", id, err, stdout.String(), stderr.String())
+	}
 }
 
 func runColdmoonFileCapture(t *testing.T, entryPath string) (string, error) {
@@ -189,6 +213,127 @@ func TestCompatESMLibraries(t *testing.T) {
 		})
 	}
 	t.Log("compatibility summary: 4/4 pure-ESM reference libraries passed; Node native addons (.node/N-API) and CommonJS require() are explicitly unsupported")
+}
+
+type realESMManifest struct {
+	SchemaVersion string                `json:"schemaVersion"`
+	Description   string                `json:"description"`
+	Libraries     []realESMLibraryEntry `json:"libraries"`
+}
+
+type realESMLibraryEntry struct {
+	Name          string `json:"name"`
+	Version       string `json:"version"`
+	License       string `json:"license"`
+	Upstream      string `json:"upstream"`
+	SHA256        string `json:"sha256,omitempty"`
+	Status        string `json:"status"` // "pass" | "pass_migrated" | "skipped" | "unsupported"
+	Migrate       bool   `json:"migrate"`
+	StrictMigrate bool   `json:"strictMigrate"`
+	SourceFile    string `json:"sourceFile"`
+	Entry         string `json:"entry"`
+	Note          string `json:"note"`
+}
+
+func TestCompatRealWorldESMLibraries(t *testing.T) {
+	root := filepath.Join("testdata", "compat", "real_esm")
+	raw, err := os.ReadFile(filepath.Join(root, "manifest.json"))
+	if err != nil {
+		t.Fatalf("read real_esm manifest: %v", err)
+	}
+	var manifest realESMManifest
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("parse real_esm manifest: %v", err)
+	}
+
+	var pass, passMigrated, skipped, unsupported int
+	for _, lib := range manifest.Libraries {
+		lib := lib
+		t.Run(lib.Name, func(t *testing.T) {
+			switch lib.Status {
+			case "skipped":
+				skipped++
+				t.Skipf("skipped (%s@%s): %s", lib.Name, lib.Version, lib.Note)
+				return
+			case "unsupported":
+				unsupported++
+				t.Logf("unsupported (%s): %s", lib.Name, lib.Note)
+				return
+			case "pass", "pass_migrated":
+			default:
+				t.Fatalf("unknown real_esm status %q for %s", lib.Status, lib.Name)
+			}
+
+			libDir := filepath.Join(root, lib.Name)
+			wantBytes, err := os.ReadFile(filepath.Join(libDir, "expected.txt"))
+			if err != nil {
+				t.Fatalf("read expected.txt for %s: %v", lib.Name, err)
+			}
+			want := string(wantBytes)
+
+			runDir := libDir
+			if lib.Migrate {
+				outDir := filepath.Join(t.TempDir(), lib.Name)
+				args := []string{"coldmoon", "migrate", "--json"}
+				if lib.StrictMigrate {
+					args = append(args, "--strict")
+				}
+				args = append(args, libDir, "-o", outDir)
+				var stdout, stderr bytes.Buffer
+				code := cli.Run(cli.Invocation{
+					Argv:   args,
+					Cwd:    ".",
+					Stdout: &stdout,
+					Stderr: &stderr,
+				})
+				if code != 0 || stderr.Len() != 0 {
+					t.Fatalf("migrate %s failed: code=%d stderr=%q stdout=%q", lib.Name, code, stderr.String(), stdout.String())
+				}
+				var env struct {
+					OK        bool `json:"ok"`
+					Migration struct {
+						WarningCount int `json:"warningCount"`
+					} `json:"migration"`
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &env); err != nil {
+					t.Fatalf("invalid migrate json for %s: %v\nraw=%s", lib.Name, err, stdout.String())
+				}
+				if !env.OK || (lib.StrictMigrate && env.Migration.WarningCount != 0) {
+					t.Fatalf("unexpected migrate report for %s: %+v", lib.Name, env)
+				}
+				runDir = outDir
+			} else if lib.SourceFile != "" {
+				var stdout, stderr bytes.Buffer
+				code := cli.Run(cli.Invocation{
+					Argv:   []string{"coldmoon", "check", "--json", filepath.Join(libDir, lib.SourceFile)},
+					Cwd:    ".",
+					Stdout: &stdout,
+					Stderr: &stderr,
+				})
+				if code != 0 || stderr.Len() != 0 {
+					t.Fatalf("check %s failed: code=%d stderr=%q stdout=%q", lib.Name, code, stderr.String(), stdout.String())
+				}
+			}
+
+			got, evalErr := runColdmoonFileCapture(t, filepath.Join(runDir, lib.Entry))
+			if evalErr != nil {
+				t.Fatalf("coldmoon run %s failed: %v", lib.Name, evalErr)
+			}
+			if got != want {
+				t.Fatalf("%s mismatch\ngot:  %q\nwant: %q", lib.Name, got, want)
+			}
+			if nodeOut, ok := runWithNodeIfEnabled(t, filepath.Join(libDir, lib.Entry)); ok && nodeOut != got {
+				t.Fatalf("%s node vs coldmoon stdout mismatch\nnode:     %q\ncoldmoon: %q", lib.Name, nodeOut, got)
+			}
+			if lib.Status == "pass" {
+				pass++
+			} else {
+				passMigrated++
+			}
+		})
+	}
+	t.Logf("real-world pure-ESM summary: pass=%d pass_migrated=%d skipped=%d unsupported=%d total=%d",
+		pass, passMigrated, skipped, unsupported, len(manifest.Libraries))
 }
 
 func TestCompatModuleResolution(t *testing.T) {
@@ -359,10 +504,15 @@ func TestCompatLanguageManifest(t *testing.T) {
 		t.Fatalf("parse manifest: %v", err)
 	}
 
-	var supported, divergent, unsupported int
+	var supported, skipped, divergent, unsupported int
 	for _, tc := range manifest.Cases {
 		tc := tc
 		t.Run(tc.ID, func(t *testing.T) {
+			if tc.Status == "skipped" {
+				skipped++
+				t.Skipf("skipped (%s): %s", tc.Area, tc.Note)
+				return
+			}
 			coldmoon.InitializeConstants()
 			agent := coldmoon.NewAgent()
 			coldmoon.InitializeHostDefinedRealm(agent, nil)
@@ -384,6 +534,9 @@ func TestCompatLanguageManifest(t *testing.T) {
 			case "supported":
 				if evalErr != nil {
 					t.Fatalf("supported case %s failed: %v", tc.ID, evalErr)
+				}
+				if tc.Syntax != "ts" {
+					runNodeSnippetIfEnabled(t, tc.ID, tc.Code)
 				}
 				supported++
 			case "intentional_divergence":
@@ -408,6 +561,6 @@ func TestCompatLanguageManifest(t *testing.T) {
 			}
 		})
 	}
-	t.Logf("language manifest summary: supported=%d intentional_divergence=%d unsupported=%d total=%d",
-		supported, divergent, unsupported, len(manifest.Cases))
+	t.Logf("language manifest summary: supported=%d skipped=%d intentional_divergence=%d unsupported=%d total=%d",
+		supported, skipped, divergent, unsupported, len(manifest.Cases))
 }

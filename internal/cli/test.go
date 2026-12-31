@@ -261,6 +261,9 @@ func hasCaseError(report *jsonTestReport, source, msg string) bool {
 }
 
 func displayPath(cwd, full string) string {
+	if !filepath.IsAbs(full) {
+		return full
+	}
 	if rel, err := filepath.Rel(cwd, full); err == nil && !strings.HasPrefix(rel, "..") {
 		return filepath.ToSlash(rel)
 	}

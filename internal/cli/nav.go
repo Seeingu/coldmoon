@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -250,7 +251,11 @@ func runNav(invocation Invocation) int {
 		targetFile = files[0]
 	}
 
-	idx := coldmoon.BuildNavIndex(sources, nil)
+	realmInv := invocation
+	realmInv.Stdout = io.Discard
+	realmInv.Stderr = io.Discard
+	realm, _ := newTerminalRealm(realmInv, []string{absolutePath(invocation.Cwd, invocation.Argv[0])})
+	idx := coldmoon.BuildNavIndex(sources, realm)
 	allDiags := append([]jsonDiagnostic(nil), collectDiags...)
 	for _, d := range idx.Diagnostics {
 		allDiags = append(allDiags, fromColdmoonDiagnostic(d, coldmoon.SyntaxModeForPath(d.SourceName)))

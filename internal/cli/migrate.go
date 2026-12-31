@@ -23,6 +23,7 @@ Options:
   -o, --output <path>           Write output to a file or directory
   -w, --write                   Rewrite file(s) in place
       --check                   Migrate and verify without writing files
+      --fail-on-diff            With --check, fail (exit 1) when any file needs migration
       --strict                  Fail (exit 1) when non-lowerable warnings are emitted
       --no-verify               Skip post-migration Coldmoon syntax verification
       --input-type <type>       Verify output as script or module
@@ -36,6 +37,7 @@ type migrateOptions struct {
 	output        string
 	writeInPlace  bool
 	check         bool
+	failOnDiff    bool
 	strict        bool
 	noVerify      bool
 	inputType     string
@@ -106,6 +108,8 @@ func parseMigrateArgs(args []string) (migrateOptions, error) {
 			opts.writeInPlace = true
 		case arg == "--check":
 			opts.check = true
+		case arg == "--fail-on-diff":
+			opts.failOnDiff = true
 		case arg == "--strict":
 			opts.strict = true
 		case arg == "--no-verify":
@@ -191,6 +195,12 @@ func parseMigrateArgs(args []string) (migrateOptions, error) {
 	}
 	if opts.writeInPlace && opts.stdin {
 		return migrateOptions{}, &usageError{message: "-w/--write cannot be combined with stdin '-'"}
+	}
+	if opts.failOnDiff && !opts.check {
+		return migrateOptions{}, &usageError{message: "--fail-on-diff requires --check"}
+	}
+	if opts.failOnDiff && (opts.writeInPlace || opts.output != "") {
+		return migrateOptions{}, &usageError{message: "--fail-on-diff cannot be combined with -w/--write or -o/--output"}
 	}
 	return opts, nil
 }
@@ -470,7 +480,7 @@ func runMigrateDir(invocation Invocation, opts migrateOptions, dir string) int {
 			return err
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" {
+			if shouldSkipWalkDir(dir, path, d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -666,7 +676,25 @@ func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migra
 			})
 		}
 	}
+	if opts.failOnDiff && res.Changed {
+		outDiags = append(outDiags, migrateDiffDiagnostic(name))
+	}
 	return res, outDiags
+}
+
+func migrateDiffDiagnostic(source string) jsonDiagnostic {
+	hint := "Run 'coldmoon migrate -w <path>' or 'coldmoon migrate <path> -o <out>' to apply the migration."
+	if source == "<stdin>" {
+		hint = "Run 'coldmoon migrate -' without --check to emit migrated output."
+	}
+	return jsonDiagnostic{
+		Category:  "migrate",
+		Code:      diagCodeMigrateDiff,
+		ErrorName: "MigrationRequired",
+		Message:   "file requires migration to Coldmoon strict JavaScript",
+		Source:    source,
+		Hint:      hint,
+	}
 }
 
 func emitMigrateFailure(invocation Invocation, opts migrateOptions, diags []jsonDiagnostic, report *jsonMigrationReport) int {

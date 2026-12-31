@@ -332,19 +332,33 @@ func NewStringPrototype(realm *Realm) *StringObject {
 	}
 	var at BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
+		if IsUndefinedOrNull(thisArgument) {
+			return co.ThrowTypeError(agent, "String.prototype.at called on null or undefined")
+		}
 		index := argumentAt(argumentsList, 0)
-		o := RequireObjectCoercible(agent, thisArgument)
-		s := o.String()
+		sv, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
+		if isAbrupt {
+			return rt
+		}
+		s := sv.Data
 		length := len(s)
 		n, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, index), co)
 		if isAbrupt {
 			return rt
 		}
-		relativeIndex := int(n)
-		if relativeIndex < 0 || relativeIndex >= length {
+		if n.IsPositiveInf() || n.IsNegInf() {
 			return UndefinedValue
 		}
-		k := relativeIndex
+		relativeIndex := int(n)
+		var k int
+		if relativeIndex >= 0 {
+			k = relativeIndex
+		} else {
+			k = length + relativeIndex
+		}
+		if k < 0 || k >= length {
+			return UndefinedValue
+		}
 		return NewStringValue(string(s[k]))
 	}
 	var slice BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {

@@ -383,12 +383,25 @@ func NewPromiseConstructor(realm *Realm) ObjectType {
 		}
 		return result.Data()
 	}
+	withResolvers := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
+		if !this.IsObject() {
+			return co.ThrowTypeError(agent, "Promise.withResolvers called on non-object")
+		}
+		capability := NewPromiseCapability(agent, this)
+		obj := OrdinaryObjectCreate(agent, realm.Intrinsics.ObjectPrototype, nil)
+		obj.CreateDataPropertyOrThrow(NewStringPropertyKey("promise"), capability.Promise.ToValue())
+		obj.CreateDataPropertyOrThrow(NewStringPropertyKey("resolve"), capability.Resolve.ToValue())
+		obj.CreateDataPropertyOrThrow(NewStringPropertyKey("reject"), capability.Reject.ToValue())
+		return obj.ToValue()
+	}
 	object.defineBuiltinFunction(realm, CMString("reject"), reject, 1)
 	object.defineBuiltinFunction(realm, CMString("resolve"), resolve, 1)
 	object.defineBuiltinFunction(realm, CMString("race"), race, 1)
 	object.defineBuiltinFunction(realm, CMString("all"), all, 1)
 	object.defineBuiltinFunction(realm, CMString("allSettled"), allSettled, 1)
 	object.defineBuiltinFunction(realm, CMString("any"), promiseAny, 1)
+	object.defineBuiltinFunction(realm, CMString("withResolvers"), withResolvers, 0)
 
 	object.defineBuiltinAccessor(realm, WellKnownSymbolsSpecies, builtinAccessorParams{
 		Getter: func(this Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {

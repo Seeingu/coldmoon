@@ -1,0 +1,2 @@
+foo:1|*:foo:1|*:foo:2|*:bar:hi
+fooCount: 0 starCount: 1

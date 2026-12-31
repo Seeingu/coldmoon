@@ -120,12 +120,13 @@ const defaultNavLimit = 100
 
 // NavIndex is a read-only semantic index built over an explicit set of Sources.
 type NavIndex struct {
-	files       []*navFile
-	filesByName map[string]*navFile
-	symbolsByID map[string]*NavSymbol
-	allSymbols  []NavSymbol
-	allRefs     []NavReference
-	Diagnostics []*Diagnostic
+	files         []*navFile
+	filesByName   map[string]*navFile
+	externalFiles map[string]*navFile
+	symbolsByID   map[string]*NavSymbol
+	allSymbols    []NavSymbol
+	allRefs       []NavReference
+	Diagnostics   []*Diagnostic
 }
 
 type navImportBinding struct {
@@ -223,8 +224,9 @@ func (s *navLexScope) lookupType(name string) *NavSymbol {
 // Diagnostics while remaining files continue to be indexed.
 func BuildNavIndex(sources []Source, realm *Realm) *NavIndex {
 	idx := &NavIndex{
-		filesByName: make(map[string]*navFile, len(sources)),
-		symbolsByID: make(map[string]*NavSymbol),
+		filesByName:   make(map[string]*navFile, len(sources)),
+		externalFiles: make(map[string]*navFile),
+		symbolsByID:   make(map[string]*NavSymbol),
 	}
 
 	for _, src := range sources {
@@ -240,6 +242,8 @@ func BuildNavIndex(sources []Source, realm *Realm) *NavIndex {
 		}
 	}
 
+	idx.Diagnostics = dedupeNavDiagnostics(idx.Diagnostics)
+
 	idx.linkCrossFile(realm)
 
 	for _, nf := range idx.files {
@@ -250,6 +254,75 @@ func BuildNavIndex(sources []Source, realm *Realm) *NavIndex {
 		idx.allRefs = append(idx.allRefs, nf.refs...)
 	}
 	return idx
+}
+
+type navDiagKey struct {
+	category  DiagnosticCategory
+	source    string
+	startLine int
+	startCol  int
+	endLine   int
+	endCol    int
+	errName   string
+	message   string
+}
+
+func dedupeNavDiagnostics(diags []*Diagnostic) []*Diagnostic {
+	if len(diags) <= 1 {
+		return diags
+	}
+	seen := make(map[navDiagKey]bool, len(diags))
+	out := make([]*Diagnostic, 0, len(diags))
+	for _, d := range diags {
+		if d == nil {
+			continue
+		}
+		k := navDiagKey{
+			category: d.Category,
+			source:   d.SourceName,
+			errName:  d.ErrorName,
+			message:  d.Message,
+		}
+		if d.Span != nil {
+			k.startLine = d.Span.Start.Line
+			k.startCol = d.Span.Start.Column
+			k.endLine = d.Span.End.Line
+			k.endCol = d.Span.End.Column
+		}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, d)
+	}
+	return out
+}
+
+func applyNavLocalExports(nf *navFile) {
+	for i := range nf.localExports {
+		le := &nf.localExports[i]
+		var sym *NavSymbol
+		if le.isTypeOnly {
+			sym = nf.topScope.lookupType(le.localName)
+		} else {
+			sym = nf.topScope.lookupValue(le.localName)
+			if sym == nil {
+				sym = nf.topScope.lookupType(le.localName)
+			}
+		}
+		if sym != nil {
+			sym.Exported = true
+			if le.isTypeOnly {
+				nf.typeExports[le.exportName] = sym.ID
+			} else {
+				nf.exports[le.exportName] = sym.ID
+			}
+			if le.refIndex >= 0 && le.refIndex < len(nf.refs) {
+				nf.refs[le.refIndex].SymbolID = sym.ID
+				nf.refs[le.refIndex].Resolved = true
+			}
+		}
+	}
 }
 
 func (idx *NavIndex) indexSingleSource(src Source, realm *Realm) *navFile {
@@ -329,31 +402,7 @@ func (idx *NavIndex) indexSingleSource(src Source, realm *Realm) *navFile {
 		w.walkStatementList(script.ECMAScriptCode.StatementList, nf.topScope)
 	}
 
-	// Apply local `export { a as b }` and `export type { T }` markings.
-	for i := range nf.localExports {
-		le := &nf.localExports[i]
-		var sym *NavSymbol
-		if le.isTypeOnly {
-			sym = nf.topScope.lookupType(le.localName)
-		} else {
-			sym = nf.topScope.lookupValue(le.localName)
-			if sym == nil {
-				sym = nf.topScope.lookupType(le.localName)
-			}
-		}
-		if sym != nil {
-			sym.Exported = true
-			if le.isTypeOnly {
-				nf.typeExports[le.exportName] = sym.ID
-			} else {
-				nf.exports[le.exportName] = sym.ID
-			}
-			if le.refIndex >= 0 && le.refIndex < len(nf.refs) {
-				nf.refs[le.refIndex].SymbolID = sym.ID
-				nf.refs[le.refIndex].Resolved = true
-			}
-		}
-	}
+	applyNavLocalExports(nf)
 
 	return nf
 }
@@ -444,6 +493,35 @@ func (w *navWalker) markVisited(node any) bool {
 	return true
 }
 
+func formatTSSignatureDetail(params []*tsParamMeta, ret tsTypeNode, isAsync, isGen bool) string {
+	var parts []string
+	if isAsync {
+		parts = append(parts, "async ")
+	}
+	if isGen {
+		parts = append(parts, "*")
+	}
+	formattedParams := make([]string, 0, len(params))
+	for _, p := range params {
+		s := p.Name
+		if p.Rest {
+			s = "..." + s
+		}
+		if p.Optional {
+			s += "?"
+		}
+		if p.Type != nil {
+			s += ": " + formatTSTypeNode(p.Type)
+		}
+		formattedParams = append(formattedParams, s)
+	}
+	sig := strings.Join(parts, "") + "(" + strings.Join(formattedParams, ", ") + ")"
+	if ret != nil {
+		sig += ": " + formatTSTypeNode(ret)
+	}
+	return sig
+}
+
 func (w *navWalker) fnDetail(node any, isAsync, isGen bool) string {
 	var parts []string
 	if isAsync {
@@ -459,25 +537,7 @@ func (w *navWalker) fnDetail(node any, isAsync, isGen bool) string {
 	if meta == nil {
 		return strings.Join(parts, "") + "(...)"
 	}
-	var params []string
-	for _, p := range meta.Params {
-		s := p.Name
-		if p.Rest {
-			s = "..." + s
-		}
-		if p.Optional {
-			s += "?"
-		}
-		if p.Type != nil {
-			s += ": " + formatTSTypeNode(p.Type)
-		}
-		params = append(params, s)
-	}
-	sig := strings.Join(parts, "") + "(" + strings.Join(params, ", ") + ")"
-	if meta.ReturnType != nil {
-		sig += ": " + formatTSTypeNode(meta.ReturnType)
-	}
-	return sig
+	return formatTSSignatureDetail(meta.Params, meta.ReturnType, isAsync, isGen)
 }
 
 func formatTSTypeNode(n tsTypeNode) string {
@@ -640,7 +700,11 @@ func (w *navWalker) hoistScopeDecls(owner any, scope *navLexScope, exportedDefau
 		switch av.Kind {
 		case tsAmbientFunction:
 			kind = NavSymbolFunction
-			detail = "declare function"
+			if av.FunctionSig != nil {
+				detail = formatTSSignatureDetail(av.FunctionSig.Params, av.FunctionSig.ReturnType, av.FunctionSig.IsAsync, av.FunctionSig.IsGenerator)
+			} else {
+				detail = "declare function"
+			}
 		case tsAmbientClass:
 			kind = NavSymbolClass
 			detail = "declare class"
@@ -1273,7 +1337,7 @@ func (idx *NavIndex) linkCrossFile(realm *Realm) {
 			if targetFile == nil {
 				continue
 			}
-			targetID := resolveExportedSymbolID(targetFile, imp.importedName, imp.isTypeOnly, idx, make(map[string]bool))
+			targetID := resolveExportedSymbolID(targetFile, imp.importedName, imp.isTypeOnly, idx, realm, make(map[string]bool))
 			if targetID == "" {
 				continue
 			}
@@ -1296,7 +1360,7 @@ func (idx *NavIndex) linkCrossFile(realm *Realm) {
 	}
 }
 
-func resolveExportedSymbolID(nf *navFile, name string, typeOnly bool, idx *NavIndex, seen map[string]bool) string {
+func resolveExportedSymbolID(nf *navFile, name string, typeOnly bool, idx *NavIndex, realm *Realm, seen map[string]bool) string {
 	if nf == nil || seen[nf.source.Name] {
 		return ""
 	}
@@ -1322,7 +1386,7 @@ func resolveExportedSymbolID(nf *navFile, name string, typeOnly bool, idx *NavIn
 	}
 	for _, re := range nf.reexports {
 		if re.exportName == name || re.exportName == "*" {
-			target := idx.resolveModuleFile(nf.source, re.moduleSpecifier, nil)
+			target := idx.resolveModuleFile(nf.source, re.moduleSpecifier, realm)
 			if target == nil {
 				continue
 			}
@@ -1330,7 +1394,7 @@ func resolveExportedSymbolID(nf *navFile, name string, typeOnly bool, idx *NavIn
 			if re.exportName == name && re.importedName != "" {
 				lookup = re.importedName
 			}
-			if id := resolveExportedSymbolID(target, lookup, typeOnly || re.isTypeOnly, idx, seen); id != "" {
+			if id := resolveExportedSymbolID(target, lookup, typeOnly || re.isTypeOnly, idx, realm, seen); id != "" {
 				return id
 			}
 		}
@@ -1339,10 +1403,10 @@ func resolveExportedSymbolID(nf *navFile, name string, typeOnly bool, idx *NavIn
 }
 
 func (idx *NavIndex) resolveModuleFile(from Source, specifier string, realm *Realm) *navFile {
-	if strings.HasPrefix(specifier, "std:") {
-		return nil
-	}
 	if !strings.HasPrefix(specifier, "./") && !strings.HasPrefix(specifier, "../") {
+		if realm != nil && realm.Agent != nil && realm.Agent.HostHooks.HostLoadModule != nil {
+			return idx.loadExternalModule(from, specifier, realm)
+		}
 		return nil
 	}
 	base := from.BaseDir
@@ -1365,8 +1429,83 @@ func (idx *NavIndex) resolveModuleFile(from Source, specifier string, realm *Rea
 			return nf
 		}
 	}
-	_ = realm
 	return nil
+}
+
+func (idx *NavIndex) loadExternalModule(from Source, specifier string, realm *Realm) *navFile {
+	loader := realm.Agent.HostHooks.HostLoadModule
+	referrer := ImportedModuleReferrer{Realm: realm}
+	hostDef := HostDefined{
+		FileName: from.Name,
+		BaseDir:  from.BaseDir,
+		Syntax:   from.Syntax,
+	}
+	resolution, err := loader.Resolve(referrer, specifier, hostDef)
+	if err != nil {
+		return nil
+	}
+	if cached, ok := idx.externalFiles[resolution.Identity]; ok {
+		return cached
+	}
+	text, err := loader.Load(resolution)
+	if err != nil {
+		idx.externalFiles[resolution.Identity] = nil
+		return nil
+	}
+
+	extSyntax := resolution.HostDefined.Syntax
+	if extSyntax != SyntaxTS && (SyntaxModeForPath(resolution.HostDefined.FileName) == SyntaxTS || SyntaxModeForPath(resolution.Identity) == SyntaxTS) {
+		extSyntax = SyntaxTS
+	}
+	extHost := resolution.HostDefined
+	extHost.Syntax = extSyntax
+	var mod *SourceTextModule
+	var failed bool
+	func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				if _, ok := rec.(*parseFailure); ok {
+					failed = true
+				} else {
+					panic(rec)
+				}
+			}
+		}()
+		mod = parseModuleWithRetainTypes(text, realm, extHost, true)
+	}()
+	if failed || mod == nil || mod.ECMAScriptCode == nil {
+		idx.externalFiles[resolution.Identity] = nil
+		return nil
+	}
+
+	nf := &navFile{
+		source: Source{
+			Text:    text,
+			Name:    resolution.Identity,
+			BaseDir: resolution.HostDefined.BaseDir,
+			Kind:    SourceModule,
+			Syntax:  extSyntax,
+		},
+		info:        mod.TypeInfo,
+		exports:     make(map[string]string),
+		typeExports: make(map[string]string),
+		topScope:    newNavLexScope(nil, ""),
+	}
+	w := &navWalker{
+		file:    nf,
+		info:    mod.TypeInfo,
+		visited: make(map[uintptr]bool),
+	}
+	w.walkModule(mod.ECMAScriptCode, nf.topScope)
+	applyNavLocalExports(nf)
+
+	// Cache external module and register its symbols for definition/reference
+	// lookups without adding it to idx.files, idx.allSymbols, or idx.allRefs.
+	idx.externalFiles[resolution.Identity] = nf
+	for _, sym := range nf.symbols {
+		idx.symbolsByID[sym.ID] = sym
+	}
+	return nf
 }
 
 func normalizeNavPath(p string) string {

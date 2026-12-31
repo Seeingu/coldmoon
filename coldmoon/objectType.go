@@ -4,6 +4,7 @@ type ObjectType interface {
 	IsExtensible() bool
 	LengthOfArrayLike() Completion[JSInt]
 	propertyStorage() *PropertyStorage
+	baseObject() *Object
 	DefinePropertyOrThrow(key PropertyKey, desc *PropertyDescriptor) bool
 	DefineField(field *ClassFieldDefinition)
 	SetPrototype(p ObjectType)

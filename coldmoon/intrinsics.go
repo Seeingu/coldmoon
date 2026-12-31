@@ -50,6 +50,12 @@ const (
 	IntrinsicNameSet                                      IntrinsicName = "%SetObject%"
 	IntrinsicNameSetPrototype                             IntrinsicName = "%SetObject.prototype%"
 	IntrinsicNameSetIteratorPrototype                     IntrinsicName = "%SetIteratorPrototype%"
+	IntrinsicNameWeakMap                                  IntrinsicName = "%WeakMap%"
+	IntrinsicNameWeakMapPrototype                         IntrinsicName = "%WeakMap.prototype%"
+	IntrinsicNameWeakSet                                  IntrinsicName = "%WeakSet%"
+	IntrinsicNameWeakSetPrototype                         IntrinsicName = "%WeakSet.prototype%"
+	IntrinsicNameWeakRef                                  IntrinsicName = "%WeakRef%"
+	IntrinsicNameWeakRefPrototype                         IntrinsicName = "%WeakRef.prototype%"
 	IntrinsicNameIntl                                     IntrinsicName = "%Intl%"
 	IntrinsicNameTypedArray                               IntrinsicName = "%TypedArray%"
 	IntrinsicNameTypedArrayPrototype                      IntrinsicName = "%TypedArray.prototype%"
@@ -203,6 +209,18 @@ type Intrinsics struct {
 	SetPrototype ObjectType
 	// %SetIteratorPrototype%
 	SetIteratorPrototype ObjectType
+	// %WeakMap%
+	WeakMap ObjectType
+	// %WeakMap.prototype%
+	WeakMapPrototype ObjectType
+	// %WeakSet%
+	WeakSet ObjectType
+	// %WeakSet.prototype%
+	WeakSetPrototype ObjectType
+	// %WeakRef%
+	WeakRef ObjectType
+	// %WeakRef.prototype%
+	WeakRefPrototype ObjectType
 	// %Intl%
 	Intl ObjectType
 	// %TypedArray%
@@ -413,6 +431,18 @@ func (i *Intrinsics) Get(key IntrinsicName) ObjectType {
 		return i.SetPrototype
 	case IntrinsicNameSetIteratorPrototype:
 		return i.SetIteratorPrototype
+	case IntrinsicNameWeakMap:
+		return i.WeakMap
+	case IntrinsicNameWeakMapPrototype:
+		return i.WeakMapPrototype
+	case IntrinsicNameWeakSet:
+		return i.WeakSet
+	case IntrinsicNameWeakSetPrototype:
+		return i.WeakSetPrototype
+	case IntrinsicNameWeakRef:
+		return i.WeakRef
+	case IntrinsicNameWeakRefPrototype:
+		return i.WeakRefPrototype
 	case IntrinsicNameIntl:
 		return i.Intl
 	case IntrinsicNameTypedArray:

@@ -367,6 +367,43 @@ func NewMathObject(realm *Realm) ObjectType {
 		product := a * b
 		return NewNumberValue(JSNumber(int32(product)))
 	}
+	var hypot BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
+		coerced := make([]float64, len(argumentsList))
+		for i, arg := range argumentsList {
+			n, isAbrupt, rt := ReturnIfAbrupt(arg.ToNumber(agent), co)
+			if isAbrupt {
+				return rt
+			}
+			coerced[i] = float64(n.Data)
+		}
+		var hasNaN bool
+		maxAbs := 0.0
+		for _, v := range coerced {
+			if math.IsInf(v, 0) {
+				return NewNumberValue(JSNumber(math.Inf(1)))
+			}
+			if math.IsNaN(v) {
+				hasNaN = true
+				continue
+			}
+			if absV := math.Abs(v); absV > maxAbs {
+				maxAbs = absV
+			}
+		}
+		if hasNaN {
+			return NaNValue
+		}
+		if maxAbs == 0 {
+			return NewNumberValue(0)
+		}
+		sum := 0.0
+		for _, v := range coerced {
+			scaled := v / maxAbs
+			sum += scaled * scaled
+		}
+		return NewNumberValue(JSNumber(maxAbs * math.Sqrt(sum)))
+	}
 
 	object.defineBuiltinFunction(realm, CMString("random"), random, 0)
 	object.defineBuiltinFunction(realm, CMString("abs"), abs, 1)
@@ -400,6 +437,7 @@ func NewMathObject(realm *Realm) ObjectType {
 	object.defineBuiltinFunction(realm, CMString("atan2"), atan2, 2)
 	object.defineBuiltinFunction(realm, CMString("fround"), fround, 1)
 	object.defineBuiltinFunction(realm, CMString("imul"), imul, 2)
+	object.defineBuiltinFunction(realm, CMString("hypot"), hypot, 2)
 	object.defineBuiltinFunction(realm, CMString("max"), mathMax, 2)
 	object.defineBuiltinFunction(realm, CMString("min"), mathMin, 2)
 

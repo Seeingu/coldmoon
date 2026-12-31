@@ -335,3 +335,142 @@ func TestMigrateDirectoryAndErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrateCheckFailOnDiff(t *testing.T) {
+	dir := t.TempDir()
+	cleanFile := filepath.Join(dir, "clean.js")
+	legacyFile := filepath.Join(dir, "legacy.js")
+	ignoredDir := filepath.Join(dir, "node_modules", "pkg")
+	if err := os.MkdirAll(ignoredDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cleanFile, []byte("const x = 1;\nexport { x };\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyFile, []byte("var x = 1;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ignoredDir, "ignored.js"), []byte("var ignored = 1;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clean file passes with exit 0.
+	var stdout, stderr bytes.Buffer
+	code := Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--fail-on-diff", cleanFile},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("clean --fail-on-diff: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	cleanEnv := decodeEnvelope(t, stdout.String())
+	if !cleanEnv.OK || cleanEnv.Migration == nil || cleanEnv.Migration.ChangedFiles != 0 || len(cleanEnv.Diagnostics) != 0 {
+		t.Fatalf("unexpected clean envelope: %#v", cleanEnv)
+	}
+
+	// Legacy file fails with ERR_MIGRATE_DIFF (exit 1), retaining stats.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--fail-on-diff", legacyFile},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || stderr.Len() != 0 {
+		t.Fatalf("legacy --fail-on-diff json: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	legacyEnv := decodeEnvelope(t, stdout.String())
+	if legacyEnv.OK || legacyEnv.Migration == nil || legacyEnv.Migration.ChangedFiles != 1 || legacyEnv.Migration.Totals.VarDeclarations != 1 {
+		t.Fatalf("unexpected legacy envelope: %#v", legacyEnv)
+	}
+	if len(legacyEnv.Diagnostics) != 1 || legacyEnv.Diagnostics[0].Code != diagCodeMigrateDiff || legacyEnv.Diagnostics[0].Hint == "" {
+		t.Fatalf("expected ERR_MIGRATE_DIFF with hint, got %#v", legacyEnv.Diagnostics)
+	}
+
+	// Text mode reports MigrationRequired and hint.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--check", "--fail-on-diff", legacyFile},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || !strings.Contains(stderr.String(), "MigrationRequired") || !strings.Contains(stderr.String(), "hint:") {
+		t.Fatalf("legacy --fail-on-diff text: code=%d stderr=%q", code, stderr.String())
+	}
+
+	// Stdin clean vs legacy.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--fail-on-diff", "-"},
+		Cwd:    dir,
+		Stdin:  strings.NewReader("const ok = 1;\n"),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("stdin clean --fail-on-diff: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--fail-on-diff", "-"},
+		Cwd:    dir,
+		Stdin:  strings.NewReader("var legacy = 1;\n"),
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || stderr.Len() != 0 {
+		t.Fatalf("stdin legacy --fail-on-diff: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	stdinEnv := decodeEnvelope(t, stdout.String())
+	if len(stdinEnv.Diagnostics) != 1 || stdinEnv.Diagnostics[0].Code != diagCodeMigrateDiff {
+		t.Fatalf("expected stdin ERR_MIGRATE_DIFF, got %#v", stdinEnv.Diagnostics)
+	}
+
+	// Directory skips node_modules and fails only for legacyFile.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--json", "--check", "--fail-on-diff", dir},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 1 || stderr.Len() != 0 {
+		t.Fatalf("dir --fail-on-diff: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	dirEnv := decodeEnvelope(t, stdout.String())
+	if dirEnv.Migration == nil || len(dirEnv.Migration.Files) != 2 || dirEnv.Migration.ChangedFiles != 1 {
+		t.Fatalf("expected 2 files (node_modules skipped) and 1 changed, got %#v", dirEnv.Migration)
+	}
+	if len(dirEnv.Diagnostics) != 1 || dirEnv.Diagnostics[0].Code != diagCodeMigrateDiff {
+		t.Fatalf("expected 1 ERR_MIGRATE_DIFF for dir, got %#v", dirEnv.Diagnostics)
+	}
+
+	// Usage conflicts return exit 2.
+	for _, args := range [][]string{
+		{"migrate", "--fail-on-diff", legacyFile},
+		{"migrate", "--check", "--fail-on-diff", "-w", legacyFile},
+		{"migrate", "--check", "--fail-on-diff", "-o", filepath.Join(dir, "out.js"), legacyFile},
+	} {
+		stdout.Reset()
+		stderr.Reset()
+		got := Run(Invocation{
+			Argv:       append([]string{"/tmp/coldmoon"}, args...),
+			Cwd:        dir,
+			Stdout:     &stdout,
+			Stderr:     &stderr,
+			StdinIsTTY: true,
+		})
+		if got != 2 {
+			t.Fatalf("args %v: code=%d, want 2; stderr=%q", args, got, stderr.String())
+		}
+	}
+}

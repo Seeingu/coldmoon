@@ -137,6 +137,70 @@ func makePromiseLikeShallow(inner tsType) *tsObject {
 	return obj
 }
 
+func makeWeakMapType(keyT, valT tsType) *tsObject {
+	if keyT == nil {
+		keyT = tsAny
+	}
+	if valT == nil {
+		valT = tsAny
+	}
+	obj := newTSObject("WeakMap")
+	obj.BuiltinKind = "WeakMap"
+	obj.TypeArgs = []tsType{keyT, valT}
+	obj.setProp(&tsProp{Name: "get", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "key", Type: keyT}},
+		ReturnType: makeUnion(valT, tsUndefined),
+	})})
+	obj.setProp(&tsProp{Name: "set", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "key", Type: keyT}, {Name: "value", Type: valT}},
+		ReturnType: obj,
+	})})
+	obj.setProp(&tsProp{Name: "has", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "key", Type: keyT}},
+		ReturnType: tsBoolean,
+	})})
+	obj.setProp(&tsProp{Name: "delete", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "key", Type: keyT}},
+		ReturnType: tsBoolean,
+	})})
+	return obj
+}
+
+func makeWeakSetType(elemT tsType) *tsObject {
+	if elemT == nil {
+		elemT = tsAny
+	}
+	obj := newTSObject("WeakSet")
+	obj.BuiltinKind = "WeakSet"
+	obj.TypeArgs = []tsType{elemT}
+	obj.setProp(&tsProp{Name: "add", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "value", Type: elemT}},
+		ReturnType: obj,
+	})})
+	obj.setProp(&tsProp{Name: "has", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "value", Type: elemT}},
+		ReturnType: tsBoolean,
+	})})
+	obj.setProp(&tsProp{Name: "delete", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "value", Type: elemT}},
+		ReturnType: tsBoolean,
+	})})
+	return obj
+}
+
+func makeWeakRefType(targetT tsType) *tsObject {
+	if targetT == nil {
+		targetT = tsAny
+	}
+	obj := newTSObject("WeakRef")
+	obj.BuiltinKind = "WeakRef"
+	obj.TypeArgs = []tsType{targetT}
+	obj.setProp(&tsProp{Name: "deref", Type: newTSFunctionType(&tsSignature{
+		ReturnType: makeUnion(targetT, tsUndefined),
+	})})
+	return obj
+}
+
 func makeMapType(keyT, valT tsType) *tsObject {
 	if keyT == nil {
 		keyT = tsAny
@@ -860,6 +924,42 @@ func newTSBuiltinEnv() *tsTypeEnv {
 			return makeSetType(elem)
 		},
 	})
+	env.defineType("WeakMap", &tsGenericType{
+		Name:       "WeakMap",
+		TypeParams: []*tsTypeParam{{ID: -3101, Name: "K"}, {ID: -3102, Name: "V"}},
+		Instantiate: func(args []tsType) tsType {
+			var k, v tsType = tsAny, tsAny
+			if len(args) > 0 {
+				k = args[0]
+			}
+			if len(args) > 1 {
+				v = args[1]
+			}
+			return makeWeakMapType(k, v)
+		},
+	})
+	env.defineType("WeakSet", &tsGenericType{
+		Name:       "WeakSet",
+		TypeParams: []*tsTypeParam{{ID: -3103, Name: "T"}},
+		Instantiate: func(args []tsType) tsType {
+			var elem tsType = tsAny
+			if len(args) > 0 {
+				elem = args[0]
+			}
+			return makeWeakSetType(elem)
+		},
+	})
+	env.defineType("WeakRef", &tsGenericType{
+		Name:       "WeakRef",
+		TypeParams: []*tsTypeParam{{ID: -3104, Name: "T"}},
+		Instantiate: func(args []tsType) tsType {
+			var target tsType = tsAny
+			if len(args) > 0 {
+				target = args[0]
+			}
+			return makeWeakRefType(target)
+		},
+	})
 	env.defineType("Iterable", &tsGenericType{
 		Name:       "Iterable",
 		TypeParams: []*tsTypeParam{{ID: -3007, Name: "T"}},
@@ -1317,6 +1417,21 @@ func newTSBuiltinEnv() *tsTypeEnv {
 		Params:     []*tsSigParam{{Name: "values", Type: &tsArray{Element: makeUnion(tpRace, makePromiseLikeShallow(tpRace)), Readonly: true}}},
 		ReturnType: makePromiseType(tpRace),
 	})})
+	tpWR := &tsTypeParam{ID: -3105, Name: "T"}
+	wrRet := newTSObject("PromiseWithResolvers")
+	wrRet.setProp(&tsProp{Name: "promise", Type: makePromiseType(tpWR)})
+	wrRet.setProp(&tsProp{Name: "resolve", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "value", Type: makeUnion(tpWR, makePromiseLikeShallow(tpWR))}},
+		ReturnType: tsVoid,
+	})})
+	wrRet.setProp(&tsProp{Name: "reject", Type: newTSFunctionType(&tsSignature{
+		Params:     []*tsSigParam{{Name: "reason", Type: tsAny, Optional: true}},
+		ReturnType: tsVoid,
+	})})
+	promiseCtor.setProp(&tsProp{Name: "withResolvers", Type: newTSFunctionType(&tsSignature{
+		TypeParams: []*tsTypeParam{tpWR},
+		ReturnType: wrRet,
+	})})
 	env.defineValue("Promise", promiseCtor, false)
 
 	// Map & Set constructors.
@@ -1347,6 +1462,43 @@ func newTSBuiltinEnv() *tsTypeEnv {
 		ReturnType: makeSetType(tpST),
 	}}
 	env.defineValue("Set", setCtor, false)
+
+	weakMapCtor := newTSObject("WeakMapConstructor")
+	tpWMK := &tsTypeParam{ID: -3106, Name: "K", Default: tsAny}
+	tpWMV := &tsTypeParam{ID: -3107, Name: "V", Default: tsAny}
+	wmEntryTuple := &tsTuple{Elements: []tsTupleElem{{Type: tpWMK}, {Type: tpWMV}}}
+	weakMapCtor.ConstructSigs = []*tsSignature{{
+		TypeParams: []*tsTypeParam{tpWMK, tpWMV},
+		Params: []*tsSigParam{{
+			Name:     "entries",
+			Type:     makeUnion(&tsArray{Element: wmEntryTuple, Readonly: true}, makeIterableType(wmEntryTuple), tsNull),
+			Optional: true,
+		}},
+		ReturnType: makeWeakMapType(tpWMK, tpWMV),
+	}}
+	env.defineValue("WeakMap", weakMapCtor, false)
+
+	weakSetCtor := newTSObject("WeakSetConstructor")
+	tpWST := &tsTypeParam{ID: -3108, Name: "T", Default: tsAny}
+	weakSetCtor.ConstructSigs = []*tsSignature{{
+		TypeParams: []*tsTypeParam{tpWST},
+		Params: []*tsSigParam{{
+			Name:     "values",
+			Type:     makeUnion(&tsArray{Element: tpWST, Readonly: true}, makeIterableType(tpWST), tsNull),
+			Optional: true,
+		}},
+		ReturnType: makeWeakSetType(tpWST),
+	}}
+	env.defineValue("WeakSet", weakSetCtor, false)
+
+	weakRefCtor := newTSObject("WeakRefConstructor")
+	tpWRT := &tsTypeParam{ID: -3109, Name: "T", Default: tsAny}
+	weakRefCtor.ConstructSigs = []*tsSignature{{
+		TypeParams: []*tsTypeParam{tpWRT},
+		Params:     []*tsSigParam{{Name: "target", Type: tpWRT}},
+		ReturnType: makeWeakRefType(tpWRT),
+	}}
+	env.defineValue("WeakRef", weakRefCtor, false)
 
 	// RegExp, Date, Error constructors.
 	regexpCtor := newTSObject("RegExpConstructor")

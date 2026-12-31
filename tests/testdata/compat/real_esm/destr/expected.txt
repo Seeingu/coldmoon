@@ -1,0 +1,7 @@
+bool: true false
+num: 42 -3.5
+nullish: true true
+str: hello plain text
+obj: {"a":1,"b":[2,3]}
+protoGuard: 1 true
+safeThrew: true

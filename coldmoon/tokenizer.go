@@ -700,6 +700,10 @@ func (t *Tokenizer) parseDecimalNumber() (value string, isInteger bool) {
 		t.parseDigits(lo.NumbersCharset, true)
 	} else {
 		integerDigits = t.parseDigits(lo.NumbersCharset, true)
+		intEnd := t.Index
+		if t.SourceText[start] == '0' && intEnd-start > 1 {
+			panic(t.parseFailure("legacy octal and leading-zero decimal literals are not allowed"))
+		}
 		isInteger = true
 		if t.match('.') {
 			isInteger = false

@@ -1,0 +1,6 @@
+sameRef: false false false
+orig: 2,3 7 3 10
+copy: 2,3,99 999 4 77
+date: 2026-01-02T03:04:05.000Z true
+re: abc\d+ gi true
+nil: true

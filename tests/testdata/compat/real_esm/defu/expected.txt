@@ -1,0 +1,2 @@
+merged: {"a":1,"b":3,"nested":{"x":10,"y":30},"tags":["a","b"],"skip":"kept","undef":"fallback"}
+custom: {"count":7,"name":"cm","extra":true}

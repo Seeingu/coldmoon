@@ -177,6 +177,7 @@ coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.j
 | `-o, --output <path>` | Write migrated output to a file or directory (conflicts with `-w`) |
 | `-w, --write` | Rewrite file(s) in place (conflicts with `-o` and `-`) |
 | `--check` | Migrate and verify without writing files |
+| `--fail-on-diff` | With `--check`, fail (exit `1`) with `ERR_MIGRATE_DIFF` when any file needs migration |
 | `--strict` | Fail (exit `1`) with `ERR_MIGRATE_WARNING` when non-lowerable migration warnings are emitted |
 | `--no-verify` | Skip post-migration `coldmoon.CheckSourceDiagnostics` check |
 | `--input-type <script\|module>` | Verify migrated output as script or module |

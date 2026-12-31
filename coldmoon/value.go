@@ -890,7 +890,14 @@ func RegExpInitialize(agent *Agent, obj ObjectType, pattern Value, flags Value) 
 	}
 
 	patternText := p.String()
-	parseResult, err := ParsePattern(patternText, flagsBitSet.Test(flagsU), flagsBitSet.Test(flagsV))
+	parseResult, err := compileRegExpPattern(
+		patternText,
+		flagsBitSet.Test(flagsI),
+		flagsBitSet.Test(flagsM),
+		flagsBitSet.Test(flagsS),
+		flagsBitSet.Test(flagsU),
+		flagsBitSet.Test(flagsV),
+	)
 	if err != nil {
 		co.err = agent.ThrowException(SyntaxError, "Invalid pattern")
 		return
@@ -932,16 +939,29 @@ func CountLeftCapturingParensWithin(r *regexp2.Regexp) int {
 	return count
 }
 
+func compileRegExpPattern(pattern string, ignoreCase, multiline, dotAll, unicode, unicodeSets bool) (*regexp2.Regexp, error) {
+	if unicode && unicodeSets {
+		return nil, errors.New("SyntaxError")
+	}
+	opts := regexp2.None
+	if ignoreCase {
+		opts |= regexp2.IgnoreCase
+	}
+	if multiline {
+		opts |= regexp2.Multiline
+	}
+	if dotAll {
+		opts |= regexp2.Singleline
+	}
+	if unicode || unicodeSets {
+		opts |= regexp2.Unicode
+	}
+	return regexp2.Compile(pattern, opts)
+}
+
 // 22.2.3.4
 func ParsePattern(pattern string, unicode bool, unicodeSets bool) (r *regexp2.Regexp, err error) {
-	if unicode && unicodeSets {
-		err = errors.New("SyntaxError")
-		return
-	}
-	if unicodeSets || unicode {
-		return regexp2.Compile(pattern, regexp2.Unicode)
-	}
-	return regexp2.Compile(pattern, regexp2.None)
+	return compileRegExpPattern(pattern, false, false, false, unicode, unicodeSets)
 }
 
 func MustGetObject(value Value) ObjectType {

@@ -26,6 +26,7 @@ const (
 	diagCodeRuntime            = "ERR_RUNTIME"
 	diagCodeUnhandledRejection = "ERR_UNHANDLED_REJECTION"
 	diagCodeMigrateWarning     = "ERR_MIGRATE_WARNING"
+	diagCodeMigrateDiff        = "ERR_MIGRATE_DIFF"
 )
 
 // ioError preserves the source name alongside an underlying read failure so
@@ -553,6 +554,7 @@ func buildDescribeDocument(version string) describeDocument {
 					{Short: "-o", Long: "--output", Arg: "<path>", Description: "Write migrated output to a file or directory.", Conflicts: []string{"-w/--write"}},
 					{Short: "-w", Long: "--write", Description: "Rewrite file(s) in place.", Conflicts: []string{"-o/--output", "-"}},
 					{Long: "--check", Description: "Migrate and verify without writing output files."},
+					{Long: "--fail-on-diff", Description: "With --check, fail with ERR_MIGRATE_DIFF (exit 1) when any file needs migration.", Conflicts: []string{"-w/--write", "-o/--output"}},
 					{Long: "--strict", Description: "Fail with ERR_MIGRATE_WARNING (exit 1) when non-lowerable migration warnings are emitted."},
 					{Long: "--no-verify", Description: "Skip post-migration Coldmoon syntax verification."},
 					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Verify migrated output as script or module."},
@@ -707,6 +709,7 @@ func buildDescribeDocument(version string) describeDocument {
 				diagCodeRuntime,
 				diagCodeUnhandledRejection,
 				diagCodeMigrateWarning,
+				diagCodeMigrateDiff,
 			},
 		},
 		AgentTips: []string{
@@ -714,7 +717,7 @@ func buildDescribeDocument(version string) describeDocument {
 			"Use --check --json or 'coldmoon check --json [path...]' to collect all static TypeScript/JavaScript diagnostics without executing user code.",
 			"Use 'coldmoon test --json [path...]' to run std:testing suites in isolated Realms with structured per-case results.",
 			"Use 'coldmoon nav symbols|def|refs --json [path...]' for scoped semantic navigation with explicit scope, truncation, and in-scope diagnostics.",
-			"Use 'coldmoon migrate --json --check --strict [path]' to audit standard JS compatibility and fail on non-lowerable warnings.",
+			"Use 'coldmoon migrate --json --check --strict --fail-on-diff [path]' in CI to fail on files needing migration or containing non-lowerable warnings.",
 			"Always place --json before the script path or -e/-p operand; tokens after the entry operand are forwarded to process.argv.",
 			"Use explicit file extensions (.ts, .mts, .js, .mjs) in module imports.",
 			"Import built-in utilities from 'std:*' modules (e.g. 'std:fs', 'std:path', 'std:http', 'std:result', 'std:collections', 'std:iter'); see stdModules in this document.",

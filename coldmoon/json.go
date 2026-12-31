@@ -2,7 +2,9 @@ package coldmoon
 
 import (
 	"encoding/json"
-	"strconv"
+	"fmt"
+	"io"
+	"math"
 	"strings"
 
 	"github.com/Seeingu/coldmoon/pkg"
@@ -26,10 +28,10 @@ type JSON struct {
 	*Object
 }
 
-func decodeJSON(agent *Agent, d *json.Decoder) Value {
+func decodeJSON(agent *Agent, d *json.Decoder) (Value, error) {
 	t, err := d.Token()
 	if err != nil {
-		return UndefinedValue
+		return nil, err
 	}
 	switch t := t.(type) {
 	case json.Delim:
@@ -38,32 +40,60 @@ func decodeJSON(agent *Agent, d *json.Decoder) Value {
 			arr := ArrayCreate(agent, 0, nil)
 			var i JSInt
 			for d.More() {
-				arr.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(i), decodeJSON(agent, d))
+				elem, err := decodeJSON(agent, d)
+				if err != nil {
+					return nil, err
+				}
+				arr.CreateDataPropertyOrThrow(NewIntegerIndexPropertyKey(i), elem)
 				i++
 			}
-			return (arr).ToValue()
+			endTok, err := d.Token()
+			if err != nil {
+				return nil, err
+			}
+			if endTok != json.Delim(']') {
+				return nil, fmt.Errorf("expected ']' in JSON array, got %v", endTok)
+			}
+			return arr.ToValue(), nil
 		case '{':
 			realm := agent.CurrentRealm()
-			obj := OrdinaryObjectCreate(agent, realm.Intrinsics.ObjectConstructor, nil)
+			obj := OrdinaryObjectCreate(agent, realm.Intrinsics.ObjectPrototype, nil)
 			for d.More() {
-				key := decodeJSON(agent, d)
-				value := decodeJSON(agent, d)
-				obj.CreateDataPropertyOrThrow(NewStringPropertyKey(key.String()), value)
+				keyTok, err := d.Token()
+				if err != nil {
+					return nil, err
+				}
+				keyStr, ok := keyTok.(string)
+				if !ok {
+					return nil, fmt.Errorf("expected string key in JSON object, got %T", keyTok)
+				}
+				value, err := decodeJSON(agent, d)
+				if err != nil {
+					return nil, err
+				}
+				obj.CreateDataPropertyOrThrow(NewStringPropertyKey(keyStr), value)
 			}
-			return (obj).ToValue()
+			endTok, err := d.Token()
+			if err != nil {
+				return nil, err
+			}
+			if endTok != json.Delim('}') {
+				return nil, fmt.Errorf("expected '}' in JSON object, got %v", endTok)
+			}
+			return obj.ToValue(), nil
 		default:
-			return UndefinedValue
+			return nil, fmt.Errorf("unexpected token %q in JSON", t)
 		}
 	case bool:
-		return NewBooleanValue(t)
+		return NewBooleanValue(t), nil
 	case float64:
-		return NewNumberValue(JSNumber(t))
+		return NewNumberValue(JSNumber(t)), nil
 	case string:
-		return NewStringValue(t)
+		return NewStringValue(t), nil
 	case nil:
-		return NullValue
+		return NullValue, nil
 	default:
-		return UndefinedValue
+		return nil, fmt.Errorf("unexpected JSON token type %T", t)
 	}
 }
 
@@ -74,6 +104,7 @@ func NewJSON(realm *Realm) *JSON {
 	object.defineToStringTag("JSON")
 
 	var parse BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
+		var co CompletionValue
 		text := argumentAt(argumentsList, 0)
 		var reviver Value
 		if len(argumentsList) > 1 {
@@ -83,7 +114,13 @@ func NewJSON(realm *Realm) *JSON {
 
 		r := strings.NewReader(jsonString.Data)
 		decoder := json.NewDecoder(r)
-		var unfiltered Value = decodeJSON(agent, decoder)
+		unfiltered, err := decodeJSON(agent, decoder)
+		if err != nil {
+			return co.ThrowError(agent, SyntaxError, fmt.Sprintf("JSON.parse: %v", err))
+		}
+		if _, err := decoder.Token(); err != io.EOF {
+			return co.ThrowError(agent, SyntaxError, "JSON.parse: unexpected non-whitespace character after JSON data")
+		}
 		if IsCallable(reviver) {
 			root := OrdinaryObjectCreate(agent, realm.Intrinsics.ObjectPrototype, nil)
 			rootName := NewStringPropertyKey("")
@@ -155,10 +192,12 @@ func NewJSON(realm *Realm) *JSON {
 			if isAbrupt {
 				return rt
 			}
-			if spaceMV < 1 {
+			if math.IsNaN(float64(spaceMV)) || spaceMV < 1 {
 				gap = ""
+			} else if spaceMV >= 10 {
+				gap = strings.Repeat(" ", 10)
 			} else {
-				gap = strconv.Itoa(int(spaceMV))
+				gap = strings.Repeat(" ", int(spaceMV))
 			}
 		} else if s, ok := ValueGet[*StringValue](space); ok {
 			if len(s.Data) <= 10 {
@@ -182,6 +221,9 @@ func NewJSON(realm *Realm) *JSON {
 		s, isAbrupt, rt := ReturnIfAbrupt(SerializeJSONProperty(agent, state, NewStringPropertyKey(""), wrapper), co)
 		if isAbrupt {
 			return rt
+		}
+		if s == "" {
+			return UndefinedValue
 		}
 		return NewStringValue(s)
 	}
@@ -242,16 +284,31 @@ func InternalizeJSONProperty(agent *Agent, holder ObjectType, name PropertyKey, 
 func SerializeJSONProperty(agent *Agent, state *JSONSerializationRecord, key PropertyKey, holder ObjectType) (co Completion[string]) {
 	value := holder.Get(key)
 	if value.IsObject() || ValueIs[*BigIntValue](value) {
-		toJSON := ReturnAssertNormal(GetV(agent, value, NewStringPropertyKey("toJSON")))
+		toJSON, isAbrupt, rt := ReturnIfAbrupt(GetV(agent, value, NewStringPropertyKey("toJSON")), co)
+		if isAbrupt {
+			return rt
+		}
 		if IsCallable(toJSON) {
-			value = ReturnAssertNormal(
+			value, isAbrupt, rt = ReturnIfAbrupt(
 				toJSON.Call(agent, value, []Value{key.ToValue()}),
+				co,
 			)
+			if isAbrupt {
+				return rt
+			}
 		}
 	}
 
 	if state.ReplacerFunction != nil {
-		value = state.ReplacerFunction.Call(holder.ToValue(), []Value{key.ToValue(), value}).value
+		var isAbrupt bool
+		var rt Completion[string]
+		value, isAbrupt, rt = ReturnIfAbrupt(
+			state.ReplacerFunction.Call(holder.ToValue(), []Value{key.ToValue(), value}),
+			co,
+		)
+		if isAbrupt {
+			return rt
+		}
 	}
 
 	if obj, ok := value.GetObject(); ok {
@@ -282,7 +339,11 @@ func SerializeJSONProperty(agent *Agent, state *JSONSerializationRecord, key Pro
 		co.value = value.String()
 		return
 	case *NumberValue:
-		co.value = value.String()
+		if math.IsNaN(float64(v.Data)) || math.IsInf(float64(v.Data), 0) {
+			co.value = "null"
+		} else {
+			co.value = value.String()
+		}
 		return
 	case *StringValue:
 		co.value = QuoteJSONString(agent, v.Data)
@@ -341,7 +402,7 @@ func UnicodeEscape(c uint16) string {
 
 func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value ObjectType) (co Completion[string]) {
 	if lo.Contains(state.Stack.Data(), value) {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "Converting circular structure to JSON")
 	}
 	state.Stack.Push(value)
 	defer state.Stack.Pop()
@@ -375,7 +436,11 @@ func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value Obj
 			return rt
 		}
 		if strP != "" {
-			member := QuoteJSONString(agent, P.ToValue().String()) + ": " + strP
+			colon := ":"
+			if state.Gap != "" {
+				colon = ": "
+			}
+			member := QuoteJSONString(agent, P.ToValue().String()) + colon + strP
 			partial = append(partial, member)
 		}
 	}
@@ -383,6 +448,9 @@ func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value Obj
 	var final string
 	if len(partial) == 0 {
 		final = "{}"
+	} else if state.Gap == "" {
+		properties := strings.Join(partial, ",")
+		final = "{" + properties + "}"
 	} else {
 		sep := ",\n" + state.Indent
 		properties := strings.Join(partial, sep)
@@ -395,7 +463,7 @@ func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value Obj
 
 func SerializeJSONArray(agent *Agent, state *JSONSerializationRecord, value ObjectType) (co Completion[string]) {
 	if lo.Contains(state.Stack.Data(), value) {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "Converting circular structure to JSON")
 	}
 	state.Stack.Push(value)
 	defer state.Stack.Pop()
@@ -422,6 +490,9 @@ func SerializeJSONArray(agent *Agent, state *JSONSerializationRecord, value Obje
 	var final string
 	if len(partial) == 0 {
 		final = "[]"
+	} else if state.Gap == "" {
+		elements := strings.Join(partial, ",")
+		final = "[" + elements + "]"
 	} else {
 		sep := ",\n" + state.Indent
 		elements := strings.Join(partial, sep)

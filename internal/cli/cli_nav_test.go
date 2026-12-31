@@ -110,3 +110,97 @@ console.log(greet("coldmoon"));
 		}
 	}
 }
+
+func TestNavSubcommandStdResolutionAndTypeDiagnostics(t *testing.T) {
+	dir := t.TempDir()
+	appPath := filepath.Join(dir, "app.ts")
+	appCode := `import { ok, unwrap } from "std:result";
+import { readText } from "std:fs";
+const val = unwrap(ok(42));
+const raw = readText("demo.txt");
+console.log(val, raw);
+`
+	if err := os.WriteFile(appPath, []byte(appCode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// symbols stays scoped to user file only (scope.files == 1).
+	var stdout, stderr bytes.Buffer
+	code := Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "nav", "symbols", "--json", appPath},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("nav symbols std: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	symEnv := decodeEnvelope(t, stdout.String())
+	if symEnv.Nav == nil || symEnv.Nav.Scope.Files != 1 || symEnv.Nav.HasErrors {
+		t.Fatalf("unexpected std nav symbols envelope: %#v", symEnv)
+	}
+
+	// def on `unwrap` resolves into std:result with signature detail.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "nav", "def", "--json", "--file", appPath, "--line", "3", "--column", "14", appPath},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("nav def std:result: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	defRes := decodeEnvelope(t, stdout.String())
+	if defRes.Nav == nil || len(defRes.Nav.Definitions) != 1 || defRes.Nav.Definitions[0].Source != "std:result" || defRes.Nav.Definitions[0].Name != "unwrap" {
+		t.Fatalf("expected def -> std:result:unwrap, got %#v", defRes.Nav)
+	}
+	if !strings.Contains(defRes.Nav.Definitions[0].Detail, "result") {
+		t.Fatalf("expected signature detail on std:result:unwrap, got %q", defRes.Nav.Definitions[0].Detail)
+	}
+
+	// def on `readText` resolves into std:fs with ambient signature detail.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "nav", "def", "--json", "--file", appPath, "--line", "4", "--column", "14", appPath},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("nav def std:fs: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	fsDef := decodeEnvelope(t, stdout.String())
+	if fsDef.Nav == nil || len(fsDef.Nav.Definitions) != 1 || fsDef.Nav.Definitions[0].Source != "std:fs" || fsDef.Nav.Definitions[0].Name != "readText" {
+		t.Fatalf("expected def -> std:fs:readText, got %#v", fsDef.Nav)
+	}
+	if fsDef.Nav.Definitions[0].Detail != "(path: string): string" {
+		t.Fatalf("unexpected std:fs:readText detail: %q", fsDef.Nav.Definitions[0].Detail)
+	}
+
+	// Type mismatch against std:result produces ERR_TYPE in nav (matching check).
+	badPath := filepath.Join(dir, "bad.ts")
+	badCode := `import { ok, unwrap } from "std:result";
+const s: string = unwrap(ok(42));
+`
+	if err := os.WriteFile(badPath, []byte(badCode), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = Run(Invocation{
+		Argv:   []string{"/tmp/coldmoon", "nav", "symbols", "--json", badPath},
+		Cwd:    dir,
+		Stdout: &stdout,
+		Stderr: &stderr,
+	})
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("nav bad.ts: code=%d stderr=%q stdout=%q", code, stderr.String(), stdout.String())
+	}
+	badEnv := decodeEnvelope(t, stdout.String())
+	if badEnv.Nav == nil || !badEnv.Nav.HasErrors || len(badEnv.Diagnostics) == 0 || badEnv.Diagnostics[0].Code != diagCodeType {
+		t.Fatalf("expected hasErrors=true and ERR_TYPE diagnostic for std:result mismatch, got %#v", badEnv)
+	}
+}

@@ -26,6 +26,7 @@ cli-smoke: build
 	$(BINARY) --describe >/dev/null
 	$(BINARY) --json --ts -p 'const n: number = 42; n'
 	$(BINARY) check --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
+	$(BINARY) nav symbols --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
 
 verify: vet race cli-smoke
 

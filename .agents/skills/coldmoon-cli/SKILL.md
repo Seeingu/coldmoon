@@ -47,7 +47,7 @@ Use Coldmoon's machine-readable flags instead of scraping text output or guessin
    ./bin/coldmoon nav symbols --json --exported path/or/dir
    ./bin/coldmoon nav def --json --symbol createRouter path/or/dir
    ./bin/coldmoon nav refs --json --symbol createRouter path/or/dir
-   ./bin/coldmoon migrate --json --check --strict src/
+   ./bin/coldmoon migrate --json --check --strict --fail-on-diff src/
    ./bin/coldmoon migrate --input-type script legacy.js -o legacy.cm.js
    ```
    Use `--loose-equality strict --typeof-null native` to skip compatibility helpers when you want native Coldmoon semantics.

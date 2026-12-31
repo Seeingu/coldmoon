@@ -9,34 +9,154 @@
       "code": "let caught = false; try { console.log(x); } catch (e) { caught = e instanceof ReferenceError; } let x = 1; assert(caught && x === 1);"
     },
     {
+      "id": "es/const-reassign-throws",
+      "area": "language/statements/const",
+      "status": "supported",
+      "code": "const c = 1; let caught = false; try { c = 2; } catch (e) { caught = e instanceof TypeError; } assert(caught && c === 1);"
+    },
+    {
+      "id": "es/block-scoped-function",
+      "area": "language/statements/function",
+      "status": "supported",
+      "code": "let outer = 1; { function f() { return 2; } outer = f(); } assertEqual(outer, 2);"
+    },
+    {
+      "id": "es/for-let-per-iteration-binding",
+      "area": "language/statements/for",
+      "status": "supported",
+      "code": "const fns = []; for (let i = 0; i < 4; i++) { fns.push(() => i); } assertEqual(fns.map((f) => f()).join(','), '0,1,2,3');"
+    },
+    {
+      "id": "es/destructuring-array-nested",
+      "area": "language/expressions/array",
+      "status": "supported",
+      "code": "const [a, [b, c = 9], ...rest] = [1, [2], 4, 5]; assertEqual(a + b + c + rest.length, 14);"
+    },
+    {
+      "id": "es/destructuring-object-defaults-rest",
+      "area": "language/expressions/object",
+      "status": "supported",
+      "code": "const { x, y: alias = 7, ...rest } = { x: 3, z: 11, w: 13 }; assertEqual(x + alias + rest.z + rest.w, 34);"
+    },
+    {
+      "id": "es/spread-calls-arrays-objects",
+      "area": "language/expressions/spread",
+      "status": "supported",
+      "code": "const add = (a, b, c) => a + b + c; const arr = [2, 3]; const obj = { a: 1, ...{ b: 2, a: 9 } }; assertEqual(add(1, ...arr) + obj.a + obj.b, 17);"
+    },
+    {
       "id": "es/arrow-lexical-this",
       "area": "language/expressions/arrow-function",
       "status": "supported",
       "code": "const obj = { v: 42, get() { const f = () => this.v; return f(); } }; assertEqual(obj.get(), 42);"
     },
     {
+      "id": "es/arrow-no-prototype",
+      "area": "language/expressions/arrow-function",
+      "status": "supported",
+      "code": "const arrow = () => 1; assertEqual(arrow.prototype, undefined);"
+    },
+    {
+      "id": "es/default-and-rest-params",
+      "area": "language/expressions/function/params",
+      "status": "supported",
+      "code": "function f(a, b = a * 2, ...rest) { return a + b + rest.length; } assertEqual(f(3), 9); assertEqual(f(3, 4, 1, 2), 9);"
+    },
+    {
+      "id": "es/function-length-default-params",
+      "area": "built-ins/Function/length",
+      "status": "supported",
+      "code": "function f(a, b = 1, ...rest) { return a + b + rest.length; } assertEqual(f.length, 1);"
+    },
+    {
+      "id": "es/function-bind-call-apply",
+      "area": "built-ins/Function/prototype",
+      "status": "supported",
+      "code": "function sum(a, b) { return this.base + a + b; } const bound = sum.bind({ base: 10 }, 5); assertEqual(bound(7), 22); assertEqual(sum.call({ base: 1 }, 2, 3), 6); assertEqual(sum.apply({ base: 2 }, [3, 4]), 9);"
+    },
+    {
+      "id": "es/closure-mutation",
+      "area": "language/expressions/function",
+      "status": "supported",
+      "code": "const makeCounter = (n) => ({ inc: () => ++n, get: () => n }); const c = makeCounter(10); assertEqual(c.inc(), 11); assertEqual(c.inc(), 12); assertEqual(c.get(), 12);"
+    },
+    {
+      "id": "es/class-extends-super",
+      "area": "language/expressions/class",
+      "status": "supported",
+      "code": "class Animal { constructor(name) { this.name = name; } speak() { return this.name; } } class Dog extends Animal { speak() { return super.speak() + '!'; } } assertEqual(new Dog('rex').speak(), 'rex!');"
+    },
+    {
+      "id": "es/class-static-fields-methods",
+      "area": "language/expressions/class/elements",
+      "status": "supported",
+      "code": "class Counter { static count = 0; static inc() { return ++Counter.count; } } assertEqual(Counter.count, 0); assertEqual(Counter.inc(), 1);"
+    },
+    {
+      "id": "es/class-static-block",
+      "area": "language/expressions/class/elements/static-blocks",
+      "status": "supported",
+      "code": "class C { static n = 0; static { C.n = 1; } } assertEqual(C.n, 1);"
+    },
+    {
+      "id": "es/class-getters-setters-computed",
+      "area": "language/expressions/class/elements",
+      "status": "supported",
+      "code": "const key = 'double'; class Box { constructor(v) { this._v = v; } get v() { return this._v; } set v(x) { this._v = x; } [key]() { return this._v * 2; } } const b = new Box(3); b.v = 5; assertEqual(b.double(), 10);"
+    },
+    {
       "id": "es/class-private-elements",
       "area": "language/expressions/class/elements",
       "status": "supported",
-      "code": "class Box { #n = 0; inc() { this.#n += 1; return this.#n; } } const b = new Box(); assertEqual(b.inc(), 1); assertEqual(b.inc(), 2);"
-    },
-    {
-      "id": "es/destructuring-spread-rest",
-      "area": "language/expressions/array",
-      "status": "supported",
-      "code": "const [a, ...rest] = [1, 2, 3]; const { x, y = 9 } = { x: 4 }; assertEqual(a + rest.length + x + y, 16);"
+      "code": "class Box { #n = 0; #bump() { this.#n += 1; } get value() { return this.#n; } inc() { this.#bump(); return this.#n; } } const b = new Box(); assertEqual(b.inc(), 1); assertEqual(b.inc(), 2); assertEqual(b.value, 2);"
     },
     {
       "id": "es/optional-chain-nullish-logical-assign",
       "area": "language/expressions/optional-chaining",
       "status": "supported",
-      "code": "const o = {}; o.a ??= 5; assertEqual(o?.a, 5); assertEqual(o?.missing?.deep ?? 7, 7);"
+      "code": "const o = {}; o.a ??= 5; o.a &&= 10; o.b ||= 3; assertEqual(o?.a, 10); assertEqual(o?.b, 3); assertEqual(o?.missing?.deep ?? 7, 7);"
     },
     {
-      "id": "es/promise-async-await",
-      "area": "built-ins/Promise",
+      "id": "es/exponentiation-operator",
+      "area": "language/expressions/exponentiation",
       "status": "supported",
-      "code": "const run = async () => (await Promise.resolve(20)) + 22; run().then((v) => assertEqual(v, 42));"
+      "code": "assertEqual(2 ** 10, 1024); assertEqual((-2) ** 3, -8); let x = 3; x **= 2; assertEqual(x, 9);"
+    },
+    {
+      "id": "es/labeled-break-continue",
+      "area": "language/statements/labeled",
+      "status": "supported",
+      "code": "let count = 0; outer: for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) { if (j === 2) continue outer; if (i === 3) break outer; count++; } } assertEqual(count, 6);"
+    },
+    {
+      "id": "es/switch-strict-equality",
+      "area": "language/statements/switch",
+      "status": "supported",
+      "code": "const classify = (v) => { switch (v) { case '1': return 'str'; case 1: return 'num'; default: return 'other'; } }; assertEqual(classify(1), 'num'); assertEqual(classify('1'), 'str'); assertEqual(classify(true), 'other');"
+    },
+    {
+      "id": "es/optional-catch-and-finally",
+      "area": "language/statements/try",
+      "status": "supported",
+      "code": "let log = ''; try { throw new Error('boom'); } catch { log += 'c'; } finally { log += 'f'; } assertEqual(log, 'cf');"
+    },
+    {
+      "id": "es/template-and-tagged-templates",
+      "area": "language/expressions/tagged-template",
+      "status": "supported",
+      "code": "const tag = (strings, ...vals) => strings.reduce((acc, s, i) => acc + s + (i < vals.length ? '[' + vals[i] + ']' : ''), ''); assertEqual(tag`a=${1},b=${2}`, 'a=[1],b=[2]');"
+    },
+    {
+      "id": "es/for-of-custom-iterable",
+      "area": "language/statements/for-of",
+      "status": "supported",
+      "code": "const range = { [Symbol.iterator]() { let i = 0; return { next: () => i < 3 ? { value: ++i, done: false } : { done: true } }; } }; assertEqual([...range].join(','), '1,2,3');"
+    },
+    {
+      "id": "es/for-of-iterator-close",
+      "area": "language/statements/for-of",
+      "status": "supported",
+      "code": "let closed = false; const it = { [Symbol.iterator]() { return { next: () => ({ value: 1, done: false }), return() { closed = true; return { done: true }; } }; } }; for (const x of it) { break; } assert(closed);"
     },
     {
       "id": "es/generator-yield-star",
@@ -45,16 +165,155 @@
       "code": "function* inner() { yield 2; yield 3; } function* outer() { yield 1; yield* inner(); } assertEqual([...outer()].join(','), '1,2,3');"
     },
     {
-      "id": "es/map-set-symbol",
-      "area": "built-ins/Map",
+      "id": "es/generator-next-input-and-return",
+      "area": "language/expressions/generators",
       "status": "supported",
-      "code": "const k = Symbol('k'); const m = new Map([[k, 10]]); const s = new Set([1, 2, 2]); assertEqual(m.get(k) + s.size, 12);"
+      "code": "function* gen() { const a = yield 1; return a + 10; } const g = gen(); assertEqual(g.next().value, 1); const done = g.next(5); assertEqual(done.value, 15); assertEqual(done.done, true);"
     },
     {
-      "id": "es/proxy-reflect",
+      "id": "es/async-generator-for-await",
+      "area": "language/statements/for-await-of",
+      "status": "supported",
+      "code": "async function* agen() { yield await Promise.resolve(1); yield 2; yield 3; } let out = ''; (async () => { for await (const x of agen()) out += x; assertEqual(out, '123'); })();"
+    },
+    {
+      "id": "es/promise-async-await",
+      "area": "built-ins/Promise",
+      "status": "supported",
+      "code": "const run = async () => (await Promise.resolve(20)) + 22; run().then((v) => assertEqual(v, 42));"
+    },
+    {
+      "id": "es/promise-combinators",
+      "area": "built-ins/Promise",
+      "status": "supported",
+      "code": "(async () => { const all = await Promise.all([Promise.resolve(1), 2]); assertEqual(all.join(','), '1,2'); const settled = await Promise.allSettled([Promise.resolve('ok'), Promise.reject('no')]); assertEqual(settled[0].status, 'fulfilled'); assertEqual(settled[1].status, 'rejected'); const race = await Promise.race([Promise.resolve('fast')]); assertEqual(race, 'fast'); const any = await Promise.any([Promise.reject('e'), Promise.resolve('win')]); assertEqual(any, 'win'); })();"
+    },
+    {
+      "id": "es/promise-any-aggregate-error",
+      "area": "built-ins/AggregateError",
+      "status": "supported",
+      "code": "let caught = false; (async () => { try { await Promise.any([Promise.reject('a'), Promise.reject('b')]); } catch (e) { caught = e instanceof AggregateError && e.errors.length === 2; } assert(caught); })();"
+    },
+    {
+      "id": "es/promise-microtask-order",
+      "area": "built-ins/Promise",
+      "status": "supported",
+      "code": "const order = []; order.push(1); Promise.resolve().then(() => { order.push(3); assertEqual(order.join(','), '1,2,3'); }); order.push(2);"
+    },
+    {
+      "id": "es/map-set-samevaluezero",
+      "area": "built-ins/Map",
+      "status": "supported",
+      "code": "const k = Symbol('k'); const m = new Map([[k, 10], [NaN, 1]]); m.set(NaN, 2); const s = new Set([1, 2, 2, NaN, NaN]); assertEqual(m.get(k) + m.get(NaN) + s.size, 15);"
+    },
+    {
+      "id": "es/map-insertion-order",
+      "area": "built-ins/Map",
+      "status": "supported",
+      "code": "const m = new Map(); m.set('b', 1); m.set('a', 2); m.set('b', 3); assertEqual([...m.keys()].join(','), 'b,a'); assertEqual(m.get('b'), 3);"
+    },
+    {
+      "id": "es/symbol-registry-and-well-known",
+      "area": "built-ins/Symbol",
+      "status": "supported",
+      "code": "const g1 = Symbol.for('cm.shared'); const g2 = Symbol.for('cm.shared'); assertEqual(g1, g2); assertEqual(Symbol.keyFor(g1), 'cm.shared'); const tagged = { [Symbol.toStringTag]: 'Custom' }; assertEqual(Object.prototype.toString.call(tagged), '[object Custom]');"
+    },
+    {
+      "id": "es/object-entries-fromentries-assign",
+      "area": "built-ins/Object",
+      "status": "supported",
+      "code": "const o = Object.assign({ a: 1 }, { b: 2 }); const rebuilt = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v * 10])); assertEqual(rebuilt.a, 10); assertEqual(rebuilt.b, 20); assertEqual(Object.keys(rebuilt).join(','), 'a,b'); assertEqual(Object.values(rebuilt).join(','), '10,20');"
+    },
+    {
+      "id": "es/object-create-null-and-is",
+      "area": "built-ins/Object",
+      "status": "supported",
+      "code": "const dict = Object.create(null); dict.x = 7; assertEqual(Object.getPrototypeOf(dict), null); assertEqual(Object.hasOwn(dict, 'x'), true); assertEqual(Object.is(NaN, NaN), true); assertEqual(Object.is(+0, -0), false);"
+    },
+    {
+      "id": "es/object-freeze-seal-descriptor",
+      "area": "built-ins/Object",
+      "status": "supported",
+      "code": "const frozen = Object.freeze({ a: 1 }); assert(Object.isFrozen(frozen)); const desc = Object.getOwnPropertyDescriptor(frozen, 'a'); assertEqual(desc.writable, false); assertEqual(desc.configurable, false);"
+    },
+    {
+      "id": "es/proxy-reflect-traps",
       "area": "built-ins/Proxy",
       "status": "supported",
-      "code": "const target = { a: 1 }; const p = new Proxy(target, { get(t, k) { return Reflect.get(t, k) * 2; } }); assertEqual(p.a, 2); assertEqual(Reflect.has(target, 'a'), true);"
+      "code": "const target = { a: 1 }; const p = new Proxy(target, { get(t, k) { return Reflect.get(t, k) * 2; }, set(t, k, v) { return Reflect.set(t, k, v + 1); } }); assertEqual(p.a, 2); p.b = 4; assertEqual(target.b, 5); assertEqual(Reflect.has(target, 'a'), true); assertEqual(Reflect.deleteProperty(target, 'b'), true); assertEqual(Reflect.has(target, 'b'), false);"
+    },
+    {
+      "id": "es/proxy-apply-construct",
+      "area": "built-ins/Proxy",
+      "status": "supported",
+      "code": "const fn = (a, b) => a + b; const pf = new Proxy(fn, { apply(t, thisArg, args) { return Reflect.apply(t, thisArg, args) * 10; } }); assertEqual(pf(2, 3), 50); class C { constructor(x) { this.x = x; } } const PC = new Proxy(C, { construct(t, args) { return Reflect.construct(t, [args[0] + 1]); } }); assertEqual(new PC(4).x, 5);"
+    },
+    {
+      "id": "es/array-from-of-flat-flatmap",
+      "area": "built-ins/Array",
+      "status": "supported",
+      "code": "assertEqual(Array.from('abc').join(','), 'a,b,c'); assertEqual(Array.of(1, 2, 3).length, 3); assertEqual([1, [2, [3]]].flat(2).join(','), '1,2,3'); assertEqual([1, 2].flatMap((x) => [x, x * 2]).join(','), '1,2,2,4');"
+    },
+    {
+      "id": "es/array-at-find-reduce-sort",
+      "area": "built-ins/Array",
+      "status": "supported",
+      "code": "const arr = [10, 20, 30]; assertEqual(arr.at(-1), 30); assertEqual(arr.find((x) => x > 15), 20); assertEqual(arr.findIndex((x) => x > 15), 1); assertEqual(arr.reduce((a, b) => a + b, 0), 60); assertEqual(arr.reduceRight((a, b) => a + b, 0), 60); const sorted = [3, 1, 2].sort((a, b) => a - b); assertEqual(sorted.join(','), '1,2,3');"
+    },
+    {
+      "id": "es/array-slice-splice-includes",
+      "area": "built-ins/Array",
+      "status": "supported",
+      "code": "const arr = [1, 2, 3, 4]; assertEqual(arr.slice(1, 3).join(','), '2,3'); const removed = arr.splice(1, 2, 9); assertEqual(removed.join(','), '2,3'); assertEqual(arr.join(','), '1,9,4'); assert(arr.includes(9));"
+    },
+    {
+      "id": "skip/string-unicode-utf16-codepoints",
+      "area": "built-ins/String",
+      "status": "skipped",
+      "note": "Coldmoon stores strings as UTF-8 bytes rather than UTF-16 code units, so surrogate-pair length and codePointAt differ from ES spec.",
+      "code": "const s = String.fromCodePoint(0x1f600, 0x41); assertEqual(s.codePointAt(0), 0x1f600); assertEqual(s.length, 3);"
+    },
+    {
+      "id": "es/string-search-pad-trim",
+      "area": "built-ins/String",
+      "status": "supported",
+      "code": "assertEqual('a-b-a'.replaceAll('a', 'x'), 'x-b-x'); assertEqual('7'.padStart(3, '0'), '007'); assertEqual('7'.padEnd(3, '0'), '700'); assertEqual('  hi  '.trimStart().trimEnd(), 'hi'); assert('hello'.startsWith('he') && 'hello'.endsWith('lo') && 'hello'.includes('ell'));"
+    },
+    {
+      "id": "es/string-prototype-at",
+      "area": "built-ins/String/prototype/at",
+      "status": "supported",
+      "code": "assertEqual('abc'.at(-1), 'c');"
+    },
+    {
+      "id": "es/string-matchall",
+      "area": "built-ins/String/prototype/matchAll",
+      "status": "supported",
+      "code": "const hits = [...'a1b2c3'.matchAll(/(\\d)/g)].map((m) => m[1]); assertEqual(hits.join(','), '1,2,3');"
+    },
+    {
+      "id": "es/number-static-helpers",
+      "area": "built-ins/Number",
+      "status": "supported",
+      "code": "assert(Number.isNaN(NaN) && !Number.isNaN('NaN')); assert(Number.isFinite(42) && !Number.isFinite(Infinity)); assert(Number.isInteger(5.0) && !Number.isInteger(5.1)); assert(Number.isSafeInteger(9007199254740991) && !Number.isSafeInteger(9007199254740992)); assert(Number.EPSILON > 0);"
+    },
+    {
+      "id": "es/math-es6-functions",
+      "area": "built-ins/Math",
+      "status": "supported",
+      "code": "assertEqual(Math.imul(0xffffffff, 5), -5); assertEqual(Math.clz32(1), 31); assertEqual(Math.trunc(-3.9), -3); assertEqual(Math.cbrt(27), 3);"
+    },
+    {
+      "id": "es/math-hypot",
+      "area": "built-ins/Math/hypot",
+      "status": "supported",
+      "code": "assertEqual(Math.hypot(3, 4), 5);"
+    },
+    {
+      "id": "es/bigint-arithmetic-and-bitwise",
+      "area": "built-ins/BigInt",
+      "status": "supported",
+      "code": "assertEqual((10n ** 3n) + 24n, 1024n); assertEqual((0xffn & 0x0fn) | 0x30n, 0x3fn); assertEqual(1n << 10n, 1024n); assert(10n > 9n && 10n === BigInt(10));"
     },
     {
       "id": "es/typedarray-dataview",
@@ -63,10 +322,58 @@
       "code": "const buf = new ArrayBuffer(4); const dv = new DataView(buf); dv.setUint16(0, 0x1234, false); const u8 = new Uint8Array(buf); assertEqual(u8[0], 0x12); assertEqual(u8[1], 0x34);"
     },
     {
-      "id": "es/bigint",
-      "area": "built-ins/BigInt",
+      "id": "es/dataview-little-endian",
+      "area": "built-ins/DataView/prototype/setUint16",
       "status": "supported",
-      "code": "assertEqual((10n ** 3n) + 24n, 1024n);"
+      "code": "const buf = new ArrayBuffer(2); const dv = new DataView(buf); dv.setUint16(0, 0x1234, true); const u8 = new Uint8Array(buf); assertEqual(u8[0], 0x34); assertEqual(u8[1], 0x12);"
+    },
+    {
+      "id": "es/dataview-float-and-signed",
+      "area": "built-ins/DataView",
+      "status": "supported",
+      "code": "const buf = new ArrayBuffer(10); const dv = new DataView(buf); dv.setInt16(0, -1234, true); dv.setFloat64(2, 3.25, true); assertEqual(dv.getInt16(0, true), -1234); assertEqual(dv.getFloat64(2, true), 3.25);"
+    },
+    {
+      "id": "es/typedarray-int32-float64",
+      "area": "built-ins/TypedArray",
+      "status": "supported",
+      "code": "const i32 = new Int32Array([1, -2, 3, 4]); assertEqual(i32[1], -2); const f64 = new Float64Array([1.5, 2.5]); assertEqual(f64[0] + f64[1], 4);"
+    },
+    {
+      "id": "es/typedarray-set",
+      "area": "built-ins/TypedArray/prototype/set",
+      "status": "supported",
+      "code": "const f64 = new Float64Array(2); f64.set([1.5, 2.5]); assertEqual(f64[0] + f64[1], 4);"
+    },
+    {
+      "id": "es/typedarray-subarray",
+      "area": "built-ins/TypedArray/prototype/subarray",
+      "status": "supported",
+      "code": "const i32 = new Int32Array([1, -2, 3, 4]); const sub = i32.subarray(1, 3); assertEqual(sub.length, 2); assertEqual(sub[0], -2);"
+    },
+    {
+      "id": "es/typedarray-bigint64",
+      "area": "built-ins/TypedArray",
+      "status": "supported",
+      "code": "const b64 = new BigInt64Array([1n, -9007199254740993n]); assertEqual(b64[0], 1n); assertEqual(b64[1], -9007199254740993n);"
+    },
+    {
+      "id": "es/shared-array-buffer-basic",
+      "area": "built-ins/SharedArrayBuffer",
+      "status": "supported",
+      "code": "const sab = new SharedArrayBuffer(4); const u8 = new Uint8Array(sab); u8[0] = 42; assertEqual(sab.byteLength, 4); assertEqual(u8[0], 42);"
+    },
+    {
+      "id": "es/json-parse-stringify-roundtrip",
+      "area": "built-ins/JSON",
+      "status": "supported",
+      "code": "const o = JSON.parse('{\"a\":1,\"b\":[2,3]}'); assertEqual(Object.hasOwn(o, 'a'), true); assertEqual(Object.hasOwn(o, 'toString'), false); assertEqual(JSON.stringify(o), '{\"a\":1,\"b\":[2,3]}'); assertEqual(JSON.stringify({ x: 1 }, null, 2), '{\\n  \"x\": 1\\n}');"
+    },
+    {
+      "id": "es/json-parse-error-and-circular",
+      "area": "built-ins/JSON",
+      "status": "supported",
+      "code": "let pe = false; try { JSON.parse('{bad'); } catch (e) { pe = e instanceof SyntaxError; } assert(pe); const c = {}; c.self = c; let ce = false; try { JSON.stringify(c); } catch (e) { ce = e instanceof TypeError; } assert(ce); assertEqual(JSON.stringify(NaN), 'null');"
     },
     {
       "id": "es/regexp-unicode-named-groups",
@@ -75,16 +382,125 @@
       "code": "const m = '2026-12-26'.match(/^(?<y>\\d{4})-(?<m>\\d{2})-(?<d>\\d{2})$/); assertEqual(m.groups.y, '2026'); assertEqual(m.groups.d, '26');"
     },
     {
-      "id": "es/json-object-hasown",
-      "area": "built-ins/JSON",
+      "id": "es/regexp-lookbehind-backref-sticky",
+      "area": "built-ins/RegExp",
       "status": "supported",
-      "code": "const o = JSON.parse('{\"a\":1}'); assertEqual(Object.hasOwn(o, 'a'), true); assertEqual(Object.hasOwn(o, 'toString'), false);"
+      "code": "assertEqual('USD42'.match(/(?<=USD)\\d+/)[0], '42'); assertEqual('haha'.match(/(\\w{2})\\1/)[0], 'haha'); const re = /ab/y; re.lastIndex = 2; assertEqual(re.exec('xxab')[0], 'ab');"
+    },
+    {
+      "id": "es/regexp-indices",
+      "area": "built-ins/RegExp",
+      "status": "supported",
+      "code": "const m = /(😀)(a)/du.exec('😀a'); assertEqual(m.indices[0][0], 0); assertEqual(m.indices[0][1], 3); assertEqual(m.indices[1][1], 2);"
+    },
+    {
+      "id": "es/regexp-dotall",
+      "area": "built-ins/RegExp/dotAll",
+      "status": "supported",
+      "code": "assert(/a.b/s.test('a\\nb'));"
+    },
+    {
+      "id": "es/regexp-ignorecase-multiline",
+      "area": "built-ins/RegExp",
+      "status": "supported",
+      "code": "assert(/abc/i.test('ABC')); assert(/^b/m.test('a\\nb')); assert(/^hello.world$/ims.test('HELLO\\nWORLD'));"
     },
     {
       "id": "es/date-utc",
       "area": "built-ins/Date",
       "status": "supported",
-      "code": "const d = new Date(Date.UTC(2026, 0, 2, 3, 4, 5)); assertEqual(d.toISOString(), '2026-01-02T03:04:05.000Z');"
+      "code": "const d = new Date(Date.UTC(2026, 0, 2, 3, 4, 5)); assertEqual(d.toISOString(), '2026-01-02T03:04:05.000Z'); assert(Number.isNaN(new Date(NaN).getTime()));"
+    },
+    {
+      "id": "es/error-subclass",
+      "area": "built-ins/Error",
+      "status": "supported",
+      "code": "class CustomError extends Error { constructor(msg, code) { super(msg); this.name = 'CustomError'; this.code = code; } } const err = new CustomError('bad', 400); assert(err instanceof Error && err instanceof CustomError); assertEqual(err.name, 'CustomError'); assertEqual(err.code, 400);"
+    },
+    {
+      "id": "es/encode-decode-uri",
+      "area": "built-ins/encodeURIComponent",
+      "status": "supported",
+      "code": "const raw = 'hello world & 月光'; assertEqual(decodeURIComponent(encodeURIComponent(raw)), raw);"
+    },
+    {
+      "id": "ts/interfaces-and-generics",
+      "area": "typescript/types",
+      "syntax": "ts",
+      "status": "supported",
+      "code": "interface Box<T> { value: T; } function unbox<T>(b: Box<T>): T { return b.value; } assertEqual(unbox<number>({ value: 42 }), 42);"
+    },
+    {
+      "id": "ts/narrowing-typeof-null",
+      "area": "typescript/narrowing",
+      "syntax": "ts",
+      "status": "supported",
+      "code": "function len(s: string | null): number { if (typeof s === 'null') return 0; return s.length; } assertEqual(len(null), 0); assertEqual(len('abc'), 3);"
+    },
+    {
+      "id": "ts/runtime-enum-reverse-mapping",
+      "area": "typescript/enum",
+      "syntax": "ts",
+      "status": "supported",
+      "code": "enum Dir { Up = 1, Down } assertEqual(Dir.Up, 1); assertEqual(Dir[Dir.Down], 'Down');"
+    },
+    {
+      "id": "ts/as-const-and-satisfies",
+      "area": "typescript/expressions",
+      "syntax": "ts",
+      "status": "supported",
+      "code": "const cfg = { port: 8080, host: 'localhost' } as const satisfies { port: number; host: string }; assertEqual(cfg.port, 8080);"
+    },
+    {
+      "id": "skip/intl-datetimeformat",
+      "area": "intl/DateTimeFormat",
+      "status": "skipped",
+      "note": "Intl.DateTimeFormat is not yet implemented (Intl is a minimal namespace stub).",
+      "code": "new Intl.DateTimeFormat('en-US').format(new Date(0));"
+    },
+    {
+      "id": "skip/intl-numberformat",
+      "area": "intl/NumberFormat",
+      "status": "skipped",
+      "note": "Intl.NumberFormat is not yet implemented.",
+      "code": "new Intl.NumberFormat('en-US').format(1234.5);"
+    },
+    {
+      "id": "es/weakmap",
+      "area": "built-ins/WeakMap",
+      "status": "supported",
+      "code": "const wm = new WeakMap(); const k = {}; wm.set(k, 1); assertEqual(wm.get(k), 1);"
+    },
+    {
+      "id": "es/weakset",
+      "area": "built-ins/WeakSet",
+      "status": "supported",
+      "code": "const ws = new WeakSet(); const k = {}; ws.add(k); assert(ws.has(k));"
+    },
+    {
+      "id": "es/weakref",
+      "area": "built-ins/WeakRef",
+      "status": "supported",
+      "code": "const target = { ok: 1 }; const wr = new WeakRef(target); assertEqual(wr.deref(), target);"
+    },
+    {
+      "id": "skip/finalization-registry",
+      "area": "built-ins/FinalizationRegistry",
+      "status": "skipped",
+      "note": "FinalizationRegistry is not yet implemented.",
+      "code": "new FinalizationRegistry(() => {});"
+    },
+    {
+      "id": "es/promise-with-resolvers",
+      "area": "built-ins/Promise/withResolvers",
+      "status": "supported",
+      "code": "const { promise, resolve } = Promise.withResolvers(); resolve(1); promise.then((v) => assertEqual(v, 1));"
+    },
+    {
+      "id": "es/array-to-sorted",
+      "area": "built-ins/Array/prototype/toSorted",
+      "status": "supported",
+      "code": "assertEqual([3, 1, 2].toSorted().join(','), '1,2,3');"
     },
     {
       "id": "es/contextual-keywords-as-identifiers",
@@ -115,6 +531,13 @@
       "code": "let threw = false; try { (function() { return this; })(); const f = function() { return this === undefined; }; assert(f()); } catch (e) { threw = true; } assert(!threw);"
     },
     {
+      "id": "div/strict-equality-only",
+      "area": "language/expressions/equals",
+      "status": "intentional_divergence",
+      "note": "Only strict === and !== exist in Coldmoon; use explicit coercion when desired.",
+      "code": "assert(1 === 1 && 1 !== '1' && Number('1') === 1);"
+    },
+    {
       "id": "unsup/var-declaration",
       "area": "language/statements/variable",
       "status": "unsupported",
@@ -129,6 +552,14 @@
       "expectCategory": "syntax",
       "note": "Only strict === and !== are allowed.",
       "code": "1 == '1';"
+    },
+    {
+      "id": "unsup/loose-inequality",
+      "area": "language/expressions/does-not-equals",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Only strict === and !== are allowed.",
+      "code": "1 != '1';"
     },
     {
       "id": "unsup/with-statement",
@@ -203,6 +634,29 @@
       "code": "(function() { return arguments.length; })(1);"
     },
     {
+      "id": "unsup/legacy-octal-literal",
+      "area": "language/literals/numeric",
+      "status": "unsupported",
+      "expectCategory": "syntax",
+      "note": "Legacy octal and leading-zero decimal literals are rejected; use 0o755.",
+      "code": "const mode = 0755;"
+    },
+    {
+      "id": "unsup/annex-b-define-getter",
+      "area": "annexB/built-ins/Object",
+      "status": "unsupported",
+      "expectCategory": "runtime",
+      "note": "Annex B __defineGetter__ is removed; use Object.defineProperty.",
+      "code": "({}).__defineGetter__('x', () => 1);"
+    },
+    {
+      "id": "div/object-literal-proto-no-mutation",
+      "area": "annexB/language/expressions/object",
+      "status": "intentional_divergence",
+      "note": "Coldmoon disables Annex B object literal __proto__ mutation; __proto__ is defined as an ordinary own property and does not change [[Prototype]].",
+      "code": "const o = { __proto__: null }; assertEqual(Object.getPrototypeOf(o), Object.prototype); assertEqual(Object.hasOwn(o, '__proto__'), true);"
+    },
+    {
       "id": "unsup/node-cjs-require",
       "area": "host/node-compat",
       "status": "unsupported",
@@ -218,6 +672,24 @@
       "expectCategory": "syntax",
       "note": "Excluded legacy TS form; use ES modules.",
       "code": "namespace Foo { export const x = 1; }"
+    },
+    {
+      "id": "unsup/ts-import-equals",
+      "area": "typescript/excluded",
+      "status": "unsupported",
+      "syntax": "ts",
+      "expectCategory": "syntax",
+      "note": "CommonJS import = require() is excluded; use ES module imports.",
+      "code": "import x = require('fs');"
+    },
+    {
+      "id": "unsup/ts-export-equals",
+      "area": "typescript/excluded",
+      "status": "unsupported",
+      "syntax": "ts",
+      "expectCategory": "syntax",
+      "note": "CommonJS export = is excluded; use ES module exports.",
+      "code": "const x = 1; export = x;"
     },
     {
       "id": "unsup/ts-prefix-cast",

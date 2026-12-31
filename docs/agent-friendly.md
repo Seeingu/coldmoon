@@ -45,10 +45,10 @@ Human text mode stays 100% backward compatible (no ANSI escapes, no Go stacks fo
 
 - `stdout` and `stderr` capture the user program's `console`/`print` output in `run`, `eval`, and `print` modes (omitted in `check`, `version`, and `usage` modes).
 - `result` is present only in `print` mode when `ok` is `true`. `result.value` is included for `null`, `boolean`, finite `number` (`-0` normalized to `0`), and `string` without invoking JS getters; `undefined`, `NaN`, `±Inf`, `bigint`, `symbol`, `object`, and `function` carry `type` and `formatted` only.
-- `migration` is present in `mode: "migrate"` and reports `files[]`, aggregate `totals` rewrite counts, `warnings[]` (e.g., `WARN_WITH_STATEMENT`, `WARN_EVAL_CALL`, `WARN_DYNAMIC_FUNCTION`, `WARN_UNSUPPORTED_DELETE`), `verified`, `checkOnly`, `changedFiles`, `warningCount`, and `output` (when migrating single file or stdin to stdout). `migrate --strict` promotes non-lowerable warnings to `ERR_MIGRATE_WARNING` diagnostics (exit `1`) while keeping the `migration` report intact.
+- `migration` is present in `mode: "migrate"` and reports `files[]`, aggregate `totals` rewrite counts, `warnings[]` (e.g., `WARN_WITH_STATEMENT`, `WARN_EVAL_CALL`, `WARN_DYNAMIC_FUNCTION`, `WARN_UNSUPPORTED_DELETE`), `verified`, `checkOnly`, `changedFiles`, `warningCount`, and `output` (when migrating single file or stdin to stdout). `migrate --strict` promotes non-lowerable warnings to `ERR_MIGRATE_WARNING` diagnostics (exit `1`), and `migrate --check --fail-on-diff` emits `ERR_MIGRATE_DIFF` (exit `1`) when any file requires migration, while keeping the `migration` report intact.
 - `check` is present in `coldmoon check --json [path...]` and reports `files[]`, `checkedFiles`, `passedFiles`, and `failedFiles` alongside collected `diagnostics[]`.
 - `test` is present in `mode: "test"` and reports `files[]` (with per-case `cases[]`, `stdout`, `stderr`), `total`, `passed`, `failed`, `skipped`, and `durationMs`.
-- `nav` is present in `mode: "nav"` and reports `action` (`symbols | def | refs`), `scope` (`files`, `filePaths[]`, `mode`, `filter`, `limit`, `truncated`, `total`), `hasErrors`, and action payload (`symbols[]` or `target`/`definitions[]` or `symbol`/`references[]`) alongside any in-scope `diagnostics[]`.
+- `nav` is present in `mode: "nav"` and reports `action` (`symbols | def | refs`), `scope` (`files`, `filePaths[]`, `mode`, `filter`, `limit`, `truncated`, `total`), `hasErrors`, and action payload (`symbols[]` or `target`/`definitions[]` or `symbol`/`references[]`) alongside any in-scope `diagnostics[]`. `coldmoon nav` uses the same terminal/`std:*` Realm as `coldmoon check`, so `std:*` definitions/signatures and cross-module type diagnostics stay aligned while keeping `scope.files` strictly scoped to user files.
 - `engineStats` is present when `--jit-stats` is passed, reporting `bytecodeCompiled`, `bytecodeFallbacks`, `vmCalls`, `jitCompiled`, `jitUnboxedCompiled`, `jitCalls`, `jitDeopts`, `icHits`, and `icMisses`.
 - `--describe` also includes `subcommands[]` documenting `check`, `test`, `nav`, and `migrate` and their options.
 
@@ -64,6 +64,7 @@ Human text mode stays 100% backward compatible (no ANSI escapes, no Go stacks fo
 | `1` | `runtime` | `ERR_RUNTIME` | Sync/async JS throw; hints for removed/unavailable globals (`require`, `fetch`, `Buffer`, `eval`, `arguments`, etc.) |
 | `1` | `unhandled_rejection` | `ERR_UNHANDLED_REJECTION` | Promise rejection still unhandled after scheduler drain |
 | `1` | `migrate` | `ERR_MIGRATE_WARNING` | Non-lowerable migration warning promoted to failure under `coldmoon migrate --strict` |
+| `1` | `migrate` | `ERR_MIGRATE_DIFF` | File requires migration under `coldmoon migrate --check --fail-on-diff` |
 
 ### Exit Codes
 

@@ -1,0 +1,95 @@
+{
+  "schemaVersion": "1",
+  "description": "Pinned verbatim MIT-licensed pure-ESM open-source libraries verified against Coldmoon and Node.js.",
+  "libraries": [
+    {
+      "name": "nanoid",
+      "version": "5.0.9",
+      "license": "MIT",
+      "upstream": "https://unpkg.com/nanoid@5.0.9/non-secure/index.js",
+      "sha256": "cc4201fde6998648b7e6c82386a537347f516b705b9426dd204bfd3bb4d3f5ea",
+      "status": "pass",
+      "migrate": false,
+      "strictMigrate": false,
+      "sourceFile": "nanoid.mjs",
+      "entry": "demo.mjs",
+      "note": "Runs directly in Coldmoon without migration; deterministic LCG Math.random seed matches Node stdout."
+    },
+    {
+      "name": "mitt",
+      "version": "3.0.1",
+      "license": "MIT",
+      "upstream": "https://unpkg.com/mitt@3.0.1/dist/mitt.mjs",
+      "sha256": "7a0c650bc6798bbe422677ef196d66417510a1c5b51f754c680f67cf1c256c50",
+      "status": "pass_migrated",
+      "migrate": true,
+      "strictMigrate": true,
+      "sourceFile": "mitt.mjs",
+      "entry": "demo.mjs",
+      "note": "Lowered cleanly with `coldmoon migrate --strict` (var -> let); matches unmigrated Node stdout."
+    },
+    {
+      "name": "klona",
+      "version": "2.0.6",
+      "license": "MIT",
+      "upstream": "https://unpkg.com/klona@2.0.6/dist/index.mjs",
+      "sha256": "44d2d2a5ead81851de1982360c27bd2be4b90e1005871fd9f18005480937bae9",
+      "status": "pass_migrated",
+      "migrate": true,
+      "strictMigrate": true,
+      "sourceFile": "klona.mjs",
+      "entry": "demo.mjs",
+      "note": "Lowered cleanly with `coldmoon migrate --strict` (var, for...in, typeof null compat); matches unmigrated Node stdout."
+    },
+    {
+      "name": "destr",
+      "version": "2.0.5",
+      "license": "MIT",
+      "upstream": "https://unpkg.com/destr@2.0.5/dist/index.mjs",
+      "sha256": "0e8124257d21e0f4ef6af2abbd636f48e9fb39a428efcb741420fe390a4b8f5e",
+      "status": "pass_migrated",
+      "migrate": true,
+      "strictMigrate": true,
+      "sourceFile": "destr.mjs",
+      "entry": "demo.mjs",
+      "note": "Lowered cleanly with `coldmoon migrate --strict` (in, void, typeof null compat); exercises JSON.parse reviver and SyntaxError handling; matches unmigrated Node stdout."
+    },
+    {
+      "name": "defu",
+      "version": "6.1.4",
+      "license": "MIT",
+      "upstream": "https://unpkg.com/defu@6.1.4/dist/defu.mjs",
+      "sha256": "b5021da6f5c30c0a6fa45919c64ba3a415373014a8d7d2a482d3c8774fae1725",
+      "status": "pass_migrated",
+      "migrate": true,
+      "strictMigrate": true,
+      "sourceFile": "defu.mjs",
+      "entry": "demo.mjs",
+      "note": "Lowered cleanly with `coldmoon migrate --strict` (in, for...in, void, typeof null compat); exercises compact JSON.stringify; matches unmigrated Node stdout."
+    },
+    {
+      "name": "node-native-addons",
+      "version": "n/a",
+      "license": "n/a",
+      "upstream": "n/a",
+      "status": "unsupported",
+      "migrate": false,
+      "strictMigrate": false,
+      "sourceFile": "",
+      "entry": "",
+      "note": "Node native addons (.node / N-API / node-gyp) are explicitly outside Coldmoon's pure-Go runtime scope."
+    },
+    {
+      "name": "commonjs-require-packages",
+      "version": "n/a",
+      "license": "n/a",
+      "upstream": "n/a",
+      "status": "unsupported",
+      "migrate": false,
+      "strictMigrate": false,
+      "sourceFile": "",
+      "entry": "",
+      "note": "CommonJS require() and npm package resolution are explicitly outside Coldmoon's ESM-only module scope."
+    }
+  ]
+}

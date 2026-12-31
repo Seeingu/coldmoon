@@ -309,7 +309,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taSet := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		source := argumentAt(arguments, 0)
-		offset := pkg.SliceSafeGet(arguments, 1)
+		offset := argumentAt(arguments, 1)
 		return typedArraySet(agent, this, source, offset)
 	}
 	taSlice := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -517,17 +517,17 @@ func typedArrayFrom(agent *Agent, this Value, source Value, mapper Value, thisAr
 }
 
 // 23.2.3.26.1
-func SetTypedArrayFromTypedArray(agent *Agent, target *TypedArrayObject, targetOffset JSInt, source *TypedArrayObject) {
+func SetTypedArrayFromTypedArray(agent *Agent, target *TypedArrayObject, targetOffset JSInt, source *TypedArrayObject) (co CompletionValue) {
 	targetBuffer := target.ViewedArrayBuffer
 	targetRecord := MakeTypedArrayWithBufferWitnessRecord(target, SeqCst)
 	if IsTypedArrayOutOfBounds(targetRecord) {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "target TypedArray is out of bounds")
 	}
 	targetLength := TypedArrayLength(targetRecord)
 	srcBuffer := source.ViewedArrayBuffer
 	srcRecord := MakeTypedArrayWithBufferWitnessRecord(source, SeqCst)
 	if IsTypedArrayOutOfBounds(srcRecord) {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "source TypedArray is out of bounds")
 	}
 	srcLength := TypedArrayLength(srcRecord)
 	targetType := TypedArrayElementType(target)
@@ -537,13 +537,13 @@ func SetTypedArrayFromTypedArray(agent *Agent, target *TypedArrayObject, targetO
 	srcElementSize := TypedArrayElementSize(source)
 	srcByteOffset := source.ByteOffset
 	if targetOffset.IsPositiveInf() {
-		panic("RangeError")
+		return co.ThrowRangeError(agent, "offset is out of bounds")
 	}
 	if srcLength+targetOffset > targetLength {
-		panic("RangeError")
+		return co.ThrowRangeError(agent, "offset is out of bounds")
 	}
 	if target.ContentType != source.ContentType {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "cannot mix BigInt and other TypedArray types")
 	}
 
 	var sameSharedArrayBuffer bool
@@ -587,36 +587,44 @@ func SetTypedArrayFromTypedArray(agent *Agent, target *TypedArrayObject, targetO
 			targetByteIndex += targetElementSize
 		}
 	}
+	co.value = UndefinedValue
+	return
 }
 
 // 23.2.3.26.2
-func SetTypedArrayFromArrayLike(agent *Agent, target *TypedArrayObject, targetOffset JSInt, source Value) {
+func SetTypedArrayFromArrayLike(agent *Agent, target *TypedArrayObject, targetOffset JSInt, source Value) (co CompletionValue) {
 	targetRecord := MakeTypedArrayWithBufferWitnessRecord(target, SeqCst)
 	if IsTypedArrayOutOfBounds(targetRecord) {
-		panic("TypeError")
+		return co.ThrowTypeError(agent, "target TypedArray is out of bounds")
 	}
 	targetLength := TypedArrayLength(targetRecord)
-	src := source.ToObject(agent).value
-	var co CompletionValue
+	src, isAbrupt, rt := ReturnIfAbrupt(source.ToObject(agent), co)
+	if isAbrupt {
+		return rt
+	}
 	srcLength, isAbrupt, rt := ReturnIfAbrupt(src.LengthOfArrayLike(), co)
 	if isAbrupt {
-		panic(rt)
+		return rt
 	}
 
 	if targetOffset.IsPositiveInf() {
-		panic("RangeError")
+		return co.ThrowRangeError(agent, "offset is out of bounds")
 	}
 	if srcLength+targetOffset > targetLength {
-		panic("RangeError")
+		return co.ThrowRangeError(agent, "offset is out of bounds")
 	}
 	k := JSInt(0)
 	for k < srcLength {
 		Pk := NewIntegerIndexPropertyKey(k)
 		value := src.Get(Pk)
 		targetIndex := targetOffset + k
-		TypedArraySetElement(agent, target, targetIndex, value)
+		if _, isAbrupt, rt := ReturnIfAbrupt(TypedArraySetElement(agent, target, targetIndex, value), co); isAbrupt {
+			return rt
+		}
 		k++
 	}
+	co.value = UndefinedValue
+	return
 }
 
 // 23.2.4.1
@@ -1245,7 +1253,7 @@ func InitializeTypedArrayFromArrayBuffer(
 	}
 	bufferIsFixedLength := IsFixedLengthArrayBuffer(buffer)
 	var newLength JSInt
-	if length == UndefinedValue {
+	if !IsUndefinedOrNil(length) {
 		_newLength, isAbrupt, rt := ReturnIfAbrupt(ToIndex(agent, length), co)
 		if isAbrupt {
 			return rt
@@ -1862,22 +1870,31 @@ func typedArrayReduceRight(agent *Agent, this Value, callback Value, initialValu
 
 func typedArraySet(agent *Agent, this Value, source, offset Value) (co CompletionValue) {
 	target := RequireInternalSlot[*TypedArrayObject](this)
-	targetOffset, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, offset), co)
-	if isAbrupt {
-		return rt
+	var targetOffset JSInt
+	if !IsUndefinedOrNil(offset) {
+		var isAbrupt bool
+		var rt CompletionValue
+		targetOffset, isAbrupt, rt = ReturnIfAbrupt(ToIntegerOrInfinity(agent, offset), co)
+		if isAbrupt {
+			return rt
+		}
 	}
 	if targetOffset < 0 {
 		return co.ThrowError(agent, RangeError, "negative offset")
 	}
 	var sourceIsTypedArray bool
 	if s, ok := source.GetObject(); ok {
-		if ta, ok := s.(*TypedArrayObject); ok {
-			SetTypedArrayFromTypedArray(agent, target, targetOffset, ta)
+		if ta, ok := s.Ref().(*TypedArrayObject); ok {
+			if _, isAbrupt, rt := ReturnIfAbrupt(SetTypedArrayFromTypedArray(agent, target, targetOffset, ta), co); isAbrupt {
+				return rt
+			}
 			sourceIsTypedArray = true
 		}
 	}
 	if !sourceIsTypedArray {
-		SetTypedArrayFromArrayLike(agent, target, targetOffset, source)
+		if _, isAbrupt, rt := ReturnIfAbrupt(SetTypedArrayFromArrayLike(agent, target, targetOffset, source), co); isAbrupt {
+			return rt
+		}
 	}
 
 	co.value = UndefinedValue
