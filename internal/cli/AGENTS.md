@@ -27,7 +27,7 @@ Scoped rules for Coldmoon's CLI and REPL boundary. Inherits root [AGENTS.md](../
 - **`migrate` subcommand**: supports `--json` (`mode: "migrate"` with `migration` report retained even on failure), `--check`, `--fail-on-diff` (with `--check`, emits `ERR_MIGRATE_DIFF`, exit `1`), `--strict` (promotes warnings to `ERR_MIGRATE_WARNING`, exit `1`), `-o/--output`, `-w/--write`, `--no-verify`, `--loose-equality`, and `--typeof-null`. Directory walks share `shouldSkipWalkDir` with `check`.
 - **`nav` subcommand**: passes a silent terminal/`std:*` Realm to `coldmoon.BuildNavIndex` so `std:*` definitions/signatures and cross-module type diagnostics match `coldmoon check` while keeping `scope.files` strictly limited to user files.
 - **`--describe`**: Keep `buildDescribeDocument` in `agent.go` synchronized with `helpText`, `checkHelpText`, `testHelpText`, `navHelpText`, `migrateHelpText`, `options.go`, and `coldmoon.ReservedKeywords()`.
-- **Experimental engine flags**: `--engine ast|vm|jit`, `--dump-bytecode`, `--dump-ir`, and `--jit-stats` configure `Agent.SetEngineConfig` cleanly (in `--json` mode, stats go into `engineStats` and dumps write into captured program stderr so CLI stderr stays empty).
+- **Engine flags**: `--engine jit|vm|ast` (default `jit`), `--dump-bytecode`, `--dump-ir`, and `--jit-stats` configure `Agent.SetEngineConfig` cleanly (in `--json` mode, stats go into `engineStats` and dumps write into captured program stderr so CLI stderr stays empty).
 - **REPL**: Continue on syntax/runtime/type errors and request continuation only when `Diagnostic.Incomplete` is true.
 - **Async rejections**: Drain unhandled promise rejections via `rejectionTracker` before returning from batch modes.
 

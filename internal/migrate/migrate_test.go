@@ -131,7 +131,7 @@ console.log(
 		LooseEquality: LooseEqualityStrict,
 		TypeofNull:    TypeofNullNative,
 	})
-	wantStrict := "false true true false false false true 1 null false true\n"
+	wantStrict := "false true true false false false true 1 object true true\n"
 	if strictOut != wantStrict {
 		t.Fatalf("strict out = %q, want %q", strictOut, wantStrict)
 	}

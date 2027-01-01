@@ -18,8 +18,8 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 	// Reject opcodes not yet lowered to Tier-2 IR so those functions stay fast on Tier-1 VM.
 	for _, ins := range code {
 		switch ins.Op {
-		case OpForOfInit, OpForOfNext, OpCloneCell, OpGetCell, OpSetCell, OpInitCell,
-			OpExp, OpPos, OpBitNot, OpInstanceof, OpTypeofFree, OpInitProp, OpNew:
+		case OpForOfInit, OpForOfNext, OpForOfClose, OpCloneCell, OpGetCell, OpSetCell, OpInitCell,
+			OpExp, OpPos, OpBitNot, OpInstanceof, OpTypeofFree, OpNew, OpEvalNode:
 			return nil, errCannotLowerToIR
 		}
 	}
@@ -46,18 +46,35 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 		}
 	}
 
+	paramFB := append([]TypeFeedback(nil), bc.ParamFeedback...)
+	for i := 0; i < len(paramFB) && i < len(bc.ParamStaticTypes); i++ {
+		if paramFB[i] == FBNone {
+			switch bc.ParamStaticTypes[i] {
+			case IRTypeNumber:
+				paramFB[i] = FBNumber
+			case IRTypeBool:
+				paramFB[i] = FBBool
+			case IRTypeString:
+				paramFB[i] = FBString
+			}
+		}
+	}
 	ir := &IRFunction{
 		Name:          bc.Name,
 		SourceBC:      bc,
 		NumParams:     bc.NumParams,
-		ParamFeedback: append([]TypeFeedback(nil), bc.ParamFeedback...),
+		ParamFeedback: paramFB,
 		SelfName:      bc.Name,
 	}
 
 	// Reserve one persistent VReg per bytecode local slot.
 	localRegs := make([]VReg, bc.NumLocals)
 	for i := 0; i < bc.NumLocals; i++ {
-		localRegs[i] = ir.allocReg(IRTypeAny)
+		initT := IRTypeAny
+		if i < len(bc.LocalStaticTypes) {
+			initT = bc.LocalStaticTypes[i]
+		}
+		localRegs[i] = ir.allocReg(initT)
 	}
 
 	// Create IRBlocks mapped by starting PC.
@@ -90,7 +107,7 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 			Src1:     NoReg,
 			Src2:     NoReg,
 			Idx:      i,
-			Feedback: bc.ParamFeedback[i],
+			Feedback: ir.ParamFeedback[i],
 		})
 	}
 
@@ -123,23 +140,8 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 					terminated = true
 					break
 				}
-				if ins.Op == OpJumpIfFalse || ins.Op == OpJumpIfTrue {
+				if ins.Op == OpJumpIfFalse || ins.Op == OpJumpIfTrue || ins.Op == OpJumpIfNullish || ins.Op == OpJumpIfNotNullish {
 					cur--
-					t := int(ins.A)
-					if _, seen := entryDepth[t]; !seen {
-						entryDepth[t] = cur
-						changed = true
-					}
-					if pc+1 < len(code) {
-						if _, seen := entryDepth[pc+1]; !seen {
-							entryDepth[pc+1] = cur
-							changed = true
-						}
-					}
-					terminated = true
-					break
-				}
-				if ins.Op == OpJumpIfNullish || ins.Op == OpJumpIfNotNullish {
 					t := int(ins.A)
 					if _, seen := entryDepth[t]; !seen {
 						entryDepth[t] = cur
@@ -357,7 +359,7 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 				blk.Succs = append(blk.Succs, tgt, alt)
 				terminated = true
 			case OpJumpIfNullish:
-				cond := stack[len(stack)-1]
+				cond := pop()
 				syncStack()
 				tgt := pcToBlock[int(ins.A)].ID
 				alt := pcToBlock[pc+1].ID
@@ -365,7 +367,7 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 				blk.Succs = append(blk.Succs, tgt, alt)
 				terminated = true
 			case OpJumpIfNotNullish:
-				cond := stack[len(stack)-1]
+				cond := pop()
 				syncStack()
 				tgt := pcToBlock[int(ins.A)].ID
 				alt := pcToBlock[pc+1].ID
@@ -391,6 +393,10 @@ func LowerBytecodeToIR(bc *BytecodeFunc) (*IRFunction, error) {
 				obj := pop()
 				blk.Instrs = append(blk.Instrs, IRInstr{Op: IRSetProp, Dst: val, Src1: obj, Src2: val, Idx: int(ins.A)})
 				push(val)
+			case OpInitProp:
+				val := pop()
+				obj := stack[len(stack)-1]
+				blk.Instrs = append(blk.Instrs, IRInstr{Op: IRInitProp, Dst: NoReg, Src1: obj, Src2: val, Idx: int(ins.A)})
 			case OpGetIndex:
 				key := pop()
 				obj := pop()
@@ -473,7 +479,7 @@ func stackDeltaForLower(ins Instruction) int {
 	case OpPop, OpInitLocal, OpSetUpvalue, OpSetFree:
 		return -1
 	case OpAdd, OpSub, OpMul, OpDiv, OpMod, OpBitAnd, OpBitOr, OpBitXor, OpShl, OpShr, OpUShr,
-		OpStrictEq, OpStrictNeq, OpLt, OpLte, OpGt, OpGte, OpGetIndex, OpSetProp:
+		OpStrictEq, OpStrictNeq, OpLt, OpLte, OpGt, OpGte, OpGetIndex, OpSetProp, OpInitProp:
 		return -1
 	case OpSetIndex:
 		return -2

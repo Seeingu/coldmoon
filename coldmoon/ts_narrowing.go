@@ -287,8 +287,8 @@ func extractSimpleMember(expr Expression) (string, string, bool) {
 	return string(objIdent.Identifier), string(propIdent.Identifier), true
 }
 
-// narrowByTypeofTag implements `typeof x === tag` narrowing aligned with
-// Coldmoon's modernized JS runtime where `typeof null === "null"`.
+// narrowByTypeofTag implements `typeof x === tag` narrowing matching standard
+// ECMAScript / TypeScript semantics where `typeof null === "object"`.
 func narrowByTypeofTag(t tsType, tag string) (matched tsType, excluded tsType) {
 	t = unwrapLazy(t)
 	if t == tsAny || t == tsUnknown {
@@ -305,10 +305,8 @@ func narrowByTypeofTag(t tsType, tag string) (matched tsType, excluded tsType) {
 			return tsSymbol, t
 		case "undefined":
 			return tsUndefined, t
-		case "null":
-			return tsNull, t
 		case "object":
-			return tsObjectT, t
+			return makeUnion(tsObjectT, tsNull), t
 		case "function":
 			return newTSFunctionType(&tsSignature{
 				Params:     []*tsSigParam{{Name: "args", Type: &tsArray{Element: tsAny}, Rest: true}},
@@ -356,11 +354,8 @@ func typeMatchesTypeofTag(t tsType, tag string) bool {
 			return v.Kind == tsPrimSymbol
 		case "undefined":
 			return v.Kind == tsPrimUndefined || v.Kind == tsPrimVoid
-		case "null":
-			// Coldmoon's modernized JS profile defines `typeof null === "null"`.
-			return v.Kind == tsPrimNull
 		case "object":
-			return v.Kind == tsPrimObject
+			return v.Kind == tsPrimObject || v.Kind == tsPrimNull
 		}
 	case *tsLiteral:
 		return typeMatchesTypeofTag(v.widen(), tag)

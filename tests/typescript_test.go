@@ -206,11 +206,11 @@ assertEqual(maybeGreeter!.greet("Coldmoon"), "Hello Coldmoon");
 `)
 }
 
-func TestTypeScriptControlFlowNarrowingAndColdmoonTypeofNull(t *testing.T) {
+func TestTypeScriptControlFlowNarrowingAndStandardTypeofNull(t *testing.T) {
 	evalTS(t, `
-// Coldmoon's modernized JS has typeof null === "null"!
+// Coldmoon matches standard ECMAScript/TypeScript: typeof null === "object".
 function classify(val: string | number | null | { tag: string }): string {
-  if (typeof val === "null") {
+  if (val === null) {
     const n: null = val;
     return "null:" + String(n);
   }
@@ -220,13 +220,23 @@ function classify(val: string | number | null | { tag: string }): string {
   if (typeof val === "number") {
     return "num:" + val.toFixed(1);
   }
-  // Here val is narrowed to { tag: string } (not null!)
   return "obj:" + val.tag;
 }
 assertEqual(classify(null), "null:null");
 assertEqual(classify("ab"), "str:AB");
 assertEqual(classify(3), "num:3.0");
 assertEqual(classify({ tag: "ok" }), "obj:ok");
+
+// Verify typeof x === "object" retains null (standard TS semantics).
+function keepNullOrObj(x: string | null | { tag: string }): string {
+  if (typeof x === "object") {
+    return x === null ? "null" : x.tag;
+  }
+  return x;
+}
+assertEqual(keepNullOrObj(null), "null");
+assertEqual(keepNullOrObj({ tag: "ok" }), "ok");
+assertEqual(keepNullOrObj("s"), "s");
 
 // Discriminated unions + switch exhaustiveness.
 type Shape =
@@ -293,13 +303,13 @@ assertEqual(firstLen(["a", "b"]), 2);
 assertEqual(firstLen("abc"), 3);
 `)
 
-	// Verify typeof x === "object" does NOT include null in Coldmoon!
+	// Verify typeof x === "object" includes null in standard TS semantics!
 	requireTypeError(t, `
-function bad(x: null | { a: number }): null {
+function bad(x: null | { a: number }): { a: number } {
   if (typeof x === "object") {
     return x;
   }
-  return null;
+  return { a: 0 };
 }
 `, "not assignable")
 

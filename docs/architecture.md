@@ -240,12 +240,11 @@ strings sort numerically, other strings retain insertion order, and Symbols
 retain insertion order after all strings. Deleting and redefining a string or
 Symbol gives it a new insertion position.
 
-## Experimental VM & JIT engine
+## Tiered VM & JIT engine
 
-Alongside the default AST tree-walking interpreter (`EngineAST`), Coldmoon
-includes an opt-in, readable 3-tier execution pipeline controlled by
-`--engine ast|vm|jit` (CLI) or `Agent.SetExecutionEngine` /
-`Agent.SetEngineConfig` (Go API):
+Coldmoon runs a readable 3-tier execution pipeline controlled by
+`--engine jit|vm|ast` (CLI) or `Agent.SetExecutionEngine` /
+`Agent.SetEngineConfig` (Go API). `EngineJIT` is the default:
 
 ```mermaid
 flowchart LR
@@ -253,35 +252,41 @@ flowchart LR
     Parse --> T0["Tier 0: EngineAST (Spec Oracle)"]
     Parse --> T1["Tier 1: Bytecode VM (TypeFeedback + IC)"]
     T1 -- "unsupported construct fallback" --> T0
-    T1 -- "hot (calls >= JITThreshold)" --> IR["Tier 2: Micro-IR Passes (Fold / Spec / DCE)"]
-    IR --> JIT["PortableJITBackend (unboxed-f64 / register-jit)"]
+    T1 -- "TS loop/recursion or calls >= JITThreshold" --> IR["Tier 2: Micro-IR Passes (SROA / Fold / Spec / DCE)"]
+    IR --> JIT["NativeARM64JITBackend (darwin/linux arm64 !race) / PortableJITBackend"]
     JIT -- "guard failure (deopt)" --> T1
 ```
 
-1. **Tier 0 (`EngineAST`)**: unchanged tree-walking spec oracle and transparent
+1. **Tier 0 (`EngineAST`)**: tree-walking spec oracle and transparent
    per-function fallback for constructs not yet lowered (classes, generators,
    async/await, `try...finally`, destructuring, spread calls).
 2. **Tier 1 (`EngineVM`)** — `coldmoon/vm_bytecode.go`,
    `coldmoon/vm_compiler.go`, `coldmoon/vm_exec.go`:
-   - Lazily compiles ordinary functions and scripts to flat stack bytecode with
-     static local slot resolution, `*Binding`-backed closure cells (sharing
-     Coldmoon's own binding struct for AST↔VM interop), and `Disassemble()`.
+   - Lazily compiles ordinary functions, scripts, and modules to flat stack
+     bytecode with static local slot resolution, `*Binding`-backed closure cells
+     (sharing Coldmoon's own binding struct for AST↔VM interop), tagged `vmVal`
+     slots, and `Disassemble()`.
    - Executes synchronous calls directly without allocating full
-     `ExecutionContext` channels or mutexes, collecting runtime `TypeFeedback`
-     and monomorphic `BindingIC`/own-property fast paths.
+     `ExecutionContext` channels or mutexes, collecting runtime `TypeFeedback`,
+     `BindingIC`, and 4-entry polymorphic shape `PropIC` caches.
 3. **Tier 2 (`EngineJIT`)** — `coldmoon/jit_ir.go`, `coldmoon/jit_lower.go`,
-   `coldmoon/jit_passes.go`, `coldmoon/jit_backend.go`:
-   - Triggers when a hot `BytecodeFunc` reaches `JITThreshold` (default `16`).
+   `coldmoon/jit_passes.go`, `coldmoon/jit_backend.go`,
+   `coldmoon/jit_native_arm64.go`, `coldmoon/jit_asm_arm64.go`:
+   - Triggers on call #1 for statically typed TS functions containing loops or
+     self-recursion (`StaticTyped && HasLoopOrCall`), or when a function reaches
+     `JITThreshold` (default `16`).
    - Lifts bytecode to basic-block 3-address typed register micro-IR with
      `IRFunction.Dump()`.
-   - Runs a pluggable `IRPipeline` (`IRPass` interface): constant folding,
-     feedback-driven type specialization with `IRGuardNum` deoptimization guards
-     and compare+branch fusion, and dead-code elimination.
-   - Compiles through a pluggable `JITBackend` interface. The default
-     `PortableJITBackend` provides a zero-allocation `unboxed-f64` kernel for
-     pure numeric functions/self-recursion and a dual-representation
-     `register-jit` backend for general JS functions. Failed guards bail out
-     cleanly back to Tier 1.
+   - Runs a pluggable `IRPipeline` (`IRPass` interface): SROA over local object
+     literals, constant folding, type-directed and feedback-driven type
+     specialization with `IRGuardNum` deoptimization guards and compare+branch
+     fusion, and dead-code elimination.
+   - Compiles through a pluggable `JITBackend` interface. On `darwin/arm64` and
+     `linux/arm64` (`!race`), `NativeARM64JITBackend` emits pure-Go zero-CGo
+     ARM64 machine code via `mmap(RW)` → `mprotect(RX)` and EL0 I-cache
+     flushing. Other platforms and `-race` builds fall back to
+     `PortableJITBackend` (`unboxed-f64` kernel and dual-representation
+     `register-jit`). Failed guards bail out cleanly back to Tier 1.
 
 ## Syntax semantics
 

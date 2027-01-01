@@ -113,6 +113,7 @@ const (
 	IRCallMethod
 	IRGetProp
 	IRSetProp
+	IRInitProp
 	IRGetIndex
 	IRSetIndex
 	IRGetUpvalue
@@ -248,6 +249,8 @@ func (op IROp) String() string {
 		return "get.prop"
 	case IRSetProp:
 		return "set.prop"
+	case IRInitProp:
+		return "init.prop"
 	case IRGetIndex:
 		return "get.idx"
 	case IRSetIndex:

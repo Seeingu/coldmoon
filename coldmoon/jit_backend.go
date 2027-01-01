@@ -36,7 +36,7 @@ func compileBytecodeToJIT(agent *Agent, bc *BytecodeFunc) {
 	}
 	bc.Compiled = compiled
 	agent.engineStats.JITCompiled++
-	if compiled.Kind() == "unboxed-f64" {
+	if compiled.Kind() == "unboxed-f64" || compiled.Kind() == "native-arm64" {
 		agent.engineStats.JITUnboxedCompiled++
 	}
 }
@@ -287,21 +287,30 @@ func (u *unboxedNumericCode) Execute(agent *Agent, fn *ECMAScriptFunction, bc *B
 			return CompletionValue{}, false
 		}
 	}
-	var regBuf [32]float64
-	var regs []float64
-	if u.numRegs <= len(regBuf) {
-		regs = regBuf[:u.numRegs]
-	} else {
-		regs = make([]float64, u.numRegs)
+	base := agent.jitF64Base
+	needed := base + u.numRegs
+	if len(agent.jitF64Stack) < needed {
+		newCap := needed * 2
+		if newCap < 256 {
+			newCap = 256
+		}
+		grown := make([]float64, newCap)
+		copy(grown, agent.jitF64Stack)
+		agent.jitF64Stack = grown
 	}
+	stack := agent.jitF64Stack
 	for i := 0; i < u.numParams; i++ {
 		nv, ok := args[i].(*NumberValue)
 		if !ok {
 			return CompletionValue{}, false
 		}
-		regs[i] = float64(nv.Data)
+		stack[base+i] = float64(nv.Data)
 	}
-	res, ok := u.execF64(regs, 0)
+	agent.jitF64Base = needed
+	defer func() {
+		agent.jitF64Base = base
+	}()
+	res, ok := u.execF64(&agent.jitF64Stack, base, 0)
 	if !ok {
 		var co CompletionValue
 		return co.ThrowRangeError(agent, "Maximum call stack size exceeded"), true
@@ -309,10 +318,12 @@ func (u *unboxedNumericCode) Execute(agent *Agent, fn *ECMAScriptFunction, bc *B
 	return NewNumberValue(JSNumber(res)).ToCompletion(), true
 }
 
-func (u *unboxedNumericCode) execF64(regs []float64, depth int) (float64, bool) {
+func (u *unboxedNumericCode) execF64(stackPtr *[]float64, base, depth int) (float64, bool) {
 	if depth > maxVMCallDepth {
 		return 0, false
 	}
+	stack := *stackPtr
+	regs := stack[base : base+u.numRegs]
 	ops := u.ops
 	pc := 0
 	for pc < len(ops) {
@@ -416,20 +427,24 @@ func (u *unboxedNumericCode) execF64(regs []float64, depth int) (float64, bool) 
 				pc = ins.tgt
 			}
 		case uopSelfCall:
-			var subBuf [32]float64
-			var subRegs []float64
-			if u.numRegs <= len(subBuf) {
-				subRegs = subBuf[:u.numRegs]
-			} else {
-				subRegs = make([]float64, u.numRegs)
+			nextBase := base + u.numRegs
+			if nextBase+u.numRegs > len(stack) {
+				grown := make([]float64, len(stack)*2+u.numRegs)
+				copy(grown, stack)
+				*stackPtr = grown
+				stack = grown
+				regs = stack[base : base+u.numRegs]
 			}
+			subRegs := stack[nextBase : nextBase+u.numRegs]
 			for i, a := range ins.args {
 				subRegs[i] = regs[a]
 			}
-			subRes, ok := u.execF64(subRegs, depth+1)
+			subRes, ok := u.execF64(stackPtr, nextBase, depth+1)
 			if !ok {
 				return 0, false
 			}
+			stack = *stackPtr
+			regs = stack[base : base+u.numRegs]
 			regs[ins.dst] = subRes
 		case uopReturn:
 			return regs[ins.src1], true
@@ -826,18 +841,40 @@ func (rj *registerJITCode) Execute(agent *Agent, fn *ECMAScriptFunction, bc *Byt
 			return CompletionValue{t: CompletionTypeThrow, err: regs[ins.Src1].asValue()}, true
 
 		case IRGetProp:
-			val, errVal := vmGetProp(agent, regs[ins.Src1].asValue(), bc.PropKeys[ins.Idx], nil)
+			objVal := regs[ins.Src1].asValue()
+			key := bc.PropKeys[ins.Idx]
+			if ov, ok := objVal.(*ObjectValue); ok {
+				if arr, ok := ov.Object.(*ArrayObject); ok && arr.isPacked && key.Value == "length" {
+					regs[ins.Dst].setNum(float64(len(arr.packed)))
+					continue
+				}
+			}
+			val, errVal := vmGetProp(agent, objVal, key, nil)
 			if errVal != nil {
 				return CompletionValue{t: CompletionTypeThrow, err: errVal}, true
 			}
 			regs[ins.Dst].setVal(val)
 		case IRSetProp:
 			v := regs[ins.Src2].asValue()
-			if errVal := vmSetProp(agent, regs[ins.Src1].asValue(), bc.PropKeys[ins.Idx], v); errVal != nil {
+			if errVal := vmSetProp(agent, regs[ins.Src1].asValue(), bc.PropKeys[ins.Idx], v, nil); errVal != nil {
 				return CompletionValue{t: CompletionTypeThrow, err: errVal}, true
 			}
 			regs[ins.Dst].setVal(v)
+		case IRInitProp:
+			v := regs[ins.Src2].asValue()
+			MustGetObject(regs[ins.Src1].asValue()).CreateDataPropertyOrThrow(bc.PropKeys[ins.Idx], v)
 		case IRGetIndex:
+			if regs[ins.Src2].kind == regKindNum && regs[ins.Src1].kind == regKindVal {
+				if ov, ok := regs[ins.Src1].val.(*ObjectValue); ok {
+					if arr, ok := ov.Object.(*ArrayObject); ok && arr.isPacked {
+						idx := int(regs[ins.Src2].num)
+						if idx >= 0 && float64(idx) == regs[ins.Src2].num && idx < len(arr.packed) {
+							regs[ins.Dst].setNum(arr.packed[idx])
+							continue
+						}
+					}
+				}
+			}
 			val, errVal := vmGetIndex(agent, regs[ins.Src1].asValue(), regs[ins.Src2].asValue())
 			if errVal != nil {
 				return CompletionValue{t: CompletionTypeThrow, err: errVal}, true

@@ -32,26 +32,19 @@ func requireSyntaxError(t *testing.T, source string, wantSubstring string) {
 }
 
 func TestReducedKeywordSetAndContextualIdentifiers(t *testing.T) {
-	// Contextual keywords (from, as, of, static, async, extends, catch, finally,
-	// await, yield), removed operator names (delete, in), and predeclared global
-	// undefined remain valid in their respective forms and as ordinary identifiers
-	// where allowed.
+	// Standard-allowed contextual keywords (from, as, of, async) work as
+	// ordinary identifiers. Removed operator names (delete, in) and predeclared
+	// global undefined remain valid in their respective forms.
 	testSource(t, `
 let from = 1;
 const as = 2;
 let of = [10, 20];
-const static = 4;
 let async = (a, b) => a + b;
-let extends = 5;
-let catch = 6;
-let finally = x => x * 2;
 let await = 7;
-let yield = 8;
 
-assertEqual(from + as + static + extends + catch + await + yield, 33);
+assertEqual(from + as + await, 10);
 assertEqual(async(3, 3), 6);
-assertEqual(async(await, yield), 15);
-assertEqual(finally(catch), 12);
+assertEqual(async(await, 1), 8);
 
 let sum = 0;
 for (const item of of) {
@@ -61,12 +54,8 @@ assertEqual(sum, 30);
 
 const echo = async => async * 2;
 const echoAwait = await => await + 1;
-const echoYield = yield => yield * 3;
-const echoExtends = extends => extends + 2;
 assertEqual(echo(5), 10);
 assertEqual(echoAwait(await), 8);
-assertEqual(echoYield(yield), 24);
-assertEqual(echoExtends(extends), 7);
 
 // Predeclared global undefined resolves via immutable globalThis.undefined,
 // throws on assignment in strict mode, and permits ordinary local shadowing.
@@ -109,39 +98,18 @@ class Child extends Base {
 }
 assertEqual(new Child().value(), 2);
 
-const NamedExtends = class extends {
-  extends = 10;
-};
-assertEqual(new NamedExtends().extends, 10);
-assertEqual(NamedExtends.name, "extends");
-
 const AnonExtends = class extends Base {
   value() { return super.value() + 2; }
 };
 assertEqual(new AnonExtends().value(), 3);
 
-{
-  const extends = Base;
-  const SubFromVar = class extends extends {
-    value() { return super.value() + 10; }
-  };
-  assertEqual(new SubFromVar().value(), 11);
-}
-
-const BothExtends = class extends extends Base {
-  value() { return super.value() + 20; }
-};
-assertEqual(new BothExtends().value(), 21);
-assertEqual(BothExtends.name, "extends");
-
-// Contextual catch and finally, including calling a function named finally
-// right after a completed try...catch statement.
+// Contextual catch and finally in try/catch/finally statements.
 let finallyRan = false;
 let caughtVal = 0;
 try {
   throw 13;
-} catch (catch) {
-  caughtVal = catch;
+} catch (err) {
+  caughtVal = err;
 } finally {
   finallyRan = true;
 }
@@ -156,15 +124,9 @@ try {
 }
 assertEqual(tryOnlyFinally, true);
 
-let standaloneFinallyCalls = 0;
-{
-  function finally() { standaloneFinallyCalls += 1; }
-  try {
-    throw 1;
-  } catch {}
-  finally();
-}
-assertEqual(standaloneFinallyCalls, 1);
+// Property names may still use strict-mode reserved words.
+const reservedProps = { catch: 1, finally: 2, static: 3, extends: 4, yield: 5 };
+assertEqual(reservedProps.catch + reservedProps.finally + reservedProps.static + reservedProps.extends + reservedProps.yield, 15);
 
 // Removed delete and in operators can be used as ordinary identifiers while
 // Reflect.deleteProperty / Reflect.has / Object.hasOwn replace them.
@@ -183,6 +145,29 @@ for (const in of [3, 4]) {
 }
 assertEqual(inLoopSum, 7);
 `)
+
+	// Strict-mode standard TS/ES reserved words remain forbidden as ordinary
+	// variable, parameter, or label identifiers.
+	for _, reservedSrc := range []string{
+		`const extends = 1;`,
+		`let catch = 1;`,
+		`const finally = 1;`,
+		`const static = 1;`,
+		`let yield = 1;`,
+		`const implements = 1;`,
+		`const interface = 1;`,
+		`const package = 1;`,
+		`const private = 1;`,
+		`const protected = 1;`,
+		`const public = 1;`,
+		`function f(static) { return static; }`,
+		`const f = (yield) => yield;`,
+		`try {} catch (catch) {}`,
+	} {
+		requireSyntaxError(t, reservedSrc, "reserved word")
+	}
+	// In modules, `await` is also forbidden as an identifier.
+	requireSyntaxErrorWithKind(t, SourceModule, `const await = 1;`, "await")
 
 	// Incomplete try...finally at EOF still classifies as incomplete for REPL.
 	err := CheckSource(Source{Text: `try { 1; } finally`, Name: "repl.js", Kind: SourceScript}, nil)
@@ -275,8 +260,7 @@ function* genFlow() {
   yield 1;
   yield /foo/.test("foo");
   const obj = { yield: 2 };
-  const nested = (yield) => yield + 3;
-  yield obj.yield + nested(4);
+  yield obj.yield + 7;
   return yield* [10, 20];
 }
 const g = genFlow();
@@ -356,7 +340,7 @@ assert(1 === 1);
 assert(1 !== "1");
 assert(0 === -0);
 assert(NaN !== NaN);
-assert(typeof null === "null");
+assert(typeof null === "object");
 assert(typeof undefined === "undefined");
 assert(!Object.is(null, {}));
 assert(!Object.is({}, null));

@@ -8,7 +8,7 @@ Coldmoon intentionally **does not support `tsconfig.json` or configuration files
 
 - **Strict checking always enabled**: `strictNullChecks`, `noImplicitAny` for unannotated parameters without contextual types, `strictFunctionTypes`, excess property checking on fresh object literals, `useUnknownInCatchVariables`, and definite return analysis.
 - **Explicit module type syntax (`verbatimModuleSyntax`)**: type-only imports and exports must use `import type`, `export type`, or inline `type` modifiers (`import { type Foo, bar } from "./mod.ts"`). Type-only imports are resolved by the type checker and completely omitted from the runtime module graph.
-- **Modernized JS baseline**: inherits Coldmoon's [26-keyword strict core](language-modernization.md) (no `var`, `with`, `debugger`, `do`, `delete`, binary `in`, `==`/`!=`, `eval`, or `arguments`) and Coldmoon's `typeof null === "null"` runtime and narrowing semantics.
+- **Modernized JS baseline**: inherits Coldmoon's [26-keyword strict core](language-modernization.md) (no `var`, `with`, `debugger`, `do`, `delete`, binary `in`, `==`/`!=`, `eval`, or `arguments`) and standard ECMAScript/TypeScript `typeof null === "object"` runtime and narrowing semantics. Every valid Coldmoon TS program is a strict subset of standard TypeScript.
 - **Zero new reserved keywords**: all TypeScript keywords—including `type`, `interface`, `enum`, `declare`, `abstract`, `implements`, `override`, `readonly`, `public`, `private`, `protected`, `keyof`, `infer`, `is`, `asserts`, `satisfies`, and type-position `in` / `void`—are recognized contextually without expanding `keywordsMap`.
 
 ## Supported Syntax

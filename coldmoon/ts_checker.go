@@ -2203,7 +2203,56 @@ func (c *tsChecker) checkFunctionBodyWithMeta(
 		}
 	}
 
+	// Record static type hints for zero-warmup type-directed compilation.
+	if c.info != nil && body != nil && !isAsync && !isGenerator {
+		hints := &tsFuncTypeHints{
+			ParamTypes: make([]IRType, len(sig.Params)),
+			ReturnType: tsTypeToIRType(sig.ReturnType),
+			LocalTypes: make(map[string]IRType, len(fnEnv.values)),
+		}
+		anyTyped := hints.ReturnType != IRTypeAny
+		for i, p := range sig.Params {
+			pt := tsTypeToIRType(p.Type)
+			hints.ParamTypes[i] = pt
+			if pt != IRTypeAny {
+				anyTyped = true
+			}
+		}
+		for name, b := range fnEnv.values {
+			if lt := tsTypeToIRType(b.Type); lt != IRTypeAny {
+				hints.LocalTypes[name] = lt
+			}
+		}
+		hints.StaticTyped = anyTyped
+		c.info.recordFuncHints(body, hints)
+	}
+
 	return sig
+}
+
+func tsTypeToIRType(t tsType) IRType {
+	t = unwrapLazy(t)
+	switch v := t.(type) {
+	case *tsPrimitive:
+		switch v.Kind {
+		case tsPrimNumber:
+			return IRTypeNumber
+		case tsPrimBoolean:
+			return IRTypeBool
+		case tsPrimString:
+			return IRTypeString
+		}
+	case *tsLiteral:
+		switch v.Kind {
+		case tsLitNumber:
+			return IRTypeNumber
+		case tsLitBoolean:
+			return IRTypeBool
+		case tsLitString:
+			return IRTypeString
+		}
+	}
+	return IRTypeAny
 }
 
 // MARK: - Class Checking
@@ -3808,7 +3857,7 @@ func (c *tsChecker) checkUnaryExpression(u *UnaryExpression, env *tsTypeEnv) tsT
 		return makeUnion(
 			tsStringLit("string"), tsStringLit("number"), tsStringLit("bigint"),
 			tsStringLit("boolean"), tsStringLit("symbol"), tsStringLit("undefined"),
-			tsStringLit("null"), tsStringLit("object"), tsStringLit("function"),
+			tsStringLit("object"), tsStringLit("function"),
 		)
 	case UnaryOperatorLogicalNot:
 		return tsBoolean

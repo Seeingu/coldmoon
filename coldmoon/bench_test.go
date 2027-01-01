@@ -55,7 +55,7 @@ export function distanceSq(a: Point, b: Point): number {
 }
 
 export function describe(v: string | number | null): string {
-  if (typeof v === "null") return "null";
+  if (v === null) return "null";
   if (typeof v === "string") return v.toUpperCase();
   return String(v + 1);
 }

@@ -4,11 +4,11 @@ Coldmoon keeps standard modern JavaScript syntax (without introducing non-JS syn
 
 ## Core Design Rules
 
-1. **Standard JS subset, no new syntax**: Every valid Coldmoon program uses standard modern JavaScript syntax (`let`/`const`, classes, modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements), with the single intentional runtime fix `typeof null === "null"`.
-2. **Minimal reserved keyword set (45 → 26)**: Reserved keywords are reduced from 45 to 26 by removing legacy and redundant operator keywords, resolving `undefined` as a predeclared immutable global constant, and treating contextual keywords strictly by syntactic position/scope.
+1. **Strict TypeScript subset, no new syntax or semantic divergence**: Every valid Coldmoon program uses standard modern JavaScript/TypeScript syntax (`let`/`const`, classes, modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements) and matches standard `typeof null === "object"` semantics.
+2. **Minimal reserved keyword set (45 → 26)**: Reserved keywords are reduced from 45 to 26 by removing legacy and redundant operator keywords and resolving `undefined` as a predeclared immutable global constant. Standard strict-mode reserved words (`extends`, `catch`, `finally`, `static`, `yield`, `implements`, `interface`, `package`, `private`, `protected`, `public`) remain forbidden as ordinary variable/parameter identifiers so Coldmoon code stays 100% valid standard TS.
 3. **Unchanged variable and nullish primitives**:
    - Variable declarations use `let` and `const` (`var` is removed).
-   - Both `null` and `undefined` are preserved (`typeof null === "null"`, `typeof undefined === "undefined"`).
+   - Both `null` and `undefined` are preserved (`typeof null === "object"`, `typeof undefined === "undefined"`).
 4. **Strict equality only**:
    - `===` and `!==` are preserved.
    - Loose equality (`==` and `!=`) is rejected at parse time with a `SyntaxError` directing callers to `===` / `!==`.
@@ -53,7 +53,7 @@ Recognized only in their syntactic positions/scopes and usable as ordinary ident
 - **No magic `arguments` object**: Use rest parameters (`...args`) instead; legacy `Function.prototype.caller` / `Function.prototype.arguments` restricted accessors are also removed.
 - **No `for...in`, `in`, or `delete` operators**: Use `for...of` (with `Object.keys()` / `Object.entries()`), `Reflect.has()` / `Object.hasOwn()`, and `Reflect.deleteProperty()`.
 - **No Annex B object quirks**: Removed `Object.prototype.__defineGetter__`, `__defineSetter__`, `__lookupGetter__`, `__lookupSetter__`, and `{ __proto__: ... }` prototype mutation in object literals.
-- **Fixed `typeof null` & hardened globals**: `typeof null` returns `"null"` (aligned with `SameValue` type checks), and global `Infinity`, `NaN`, and `undefined` are non-writable and non-configurable.
+- **Hardened globals**: Global `Infinity`, `NaN`, and `undefined` are non-writable and non-configurable. `typeof null` returns `"object"`, matching standard ECMAScript/TypeScript.
 
 ## Next-Stage Roadmap
 

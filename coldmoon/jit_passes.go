@@ -20,11 +20,212 @@ type IRPipeline struct {
 func DefaultIRPipeline() *IRPipeline {
 	return &IRPipeline{
 		Passes: []IRPass{
+			SROAPass{},
 			ConstFoldPass{},
 			TypeSpecPass{},
 			DeadCodePass{},
 		},
 	}
+}
+
+// SROAPass performs Scalar Replacement of Aggregates on non-escaping
+// IRNewObject values whose uses are exclusively constant-key IRInitProp,
+// IRGetProp, and IRSetProp instructions. Each field is replaced with a
+// dedicated scalar VReg, eliminating the heap allocation and enabling
+// TypeSpecPass to unbox the fields into float64 registers.
+type SROAPass struct{}
+
+func (SROAPass) Name() string { return "sroa" }
+
+func (SROAPass) Run(fn *IRFunction) bool {
+	if fn == nil || len(fn.Blocks) == 0 {
+		return false
+	}
+	// Step 1: Collect candidate VRegs defined strictly once by IRNewObject.
+	defCount := make([]int, fn.NumRegs)
+	isNewObj := make([]bool, fn.NumRegs)
+	for _, blk := range fn.Blocks {
+		if blk == nil {
+			continue
+		}
+		for _, ins := range blk.Instrs {
+			if ins.Dst != NoReg && ins.Op != IRSetProp && ins.Op != IRSetIndex {
+				defCount[ins.Dst]++
+				if ins.Op == IRNewObject {
+					isNewObj[ins.Dst] = true
+				}
+			}
+		}
+	}
+	// Reject candidates that escape or are reassigned/aliased via IRMove.
+	candidate := make(map[VReg]bool)
+	for r := 0; r < fn.NumRegs; r++ {
+		if isNewObj[r] && defCount[r] == 1 {
+			candidate[VReg(r)] = true
+		}
+	}
+	if len(candidate) == 0 {
+		return false
+	}
+	reject := func(r VReg) {
+		if r != NoReg {
+			delete(candidate, r)
+		}
+	}
+	// Track IRMove aliases of candidates so `const o = {};` (which lowers
+	// IRNewObject -> IRMove(localO, tmp)) also gets scalar-replaced!
+	aliasOf := make(map[VReg]VReg)
+	for _, blk := range fn.Blocks {
+		if blk == nil {
+			continue
+		}
+		for _, ins := range blk.Instrs {
+			if ins.Op == IRMove && candidate[ins.Src1] && defCount[ins.Dst] == 1 && !isNewObj[ins.Dst] {
+				aliasOf[ins.Dst] = ins.Src1
+			}
+		}
+	}
+	rootOf := func(r VReg) VReg {
+		for {
+			p, ok := aliasOf[r]
+			if !ok {
+				return r
+			}
+			r = p
+		}
+	}
+	// Validate every use of candidates and their aliases.
+	for _, blk := range fn.Blocks {
+		if blk == nil {
+			continue
+		}
+		for _, ins := range blk.Instrs {
+			switch ins.Op {
+			case IRNewObject:
+				// defining site
+			case IRMove:
+				if _, isAlias := aliasOf[ins.Dst]; isAlias {
+					continue
+				}
+				reject(rootOf(ins.Src1))
+				reject(rootOf(ins.Dst))
+			case IRInitProp:
+				// Src1 is object, Src2 is value being stored (value escaping into field).
+				reject(rootOf(ins.Src2))
+				// Src1 is allowed only if it stays a candidate.
+			case IRGetProp:
+				// Src1 is object, allowed.
+			case IRSetProp:
+				// Src1 is object; Src2 (value stored) escapes.
+				reject(rootOf(ins.Src2))
+			default:
+				reject(rootOf(ins.Src1))
+				reject(rootOf(ins.Src2))
+				for _, a := range ins.Args {
+					reject(rootOf(a))
+				}
+			}
+		}
+	}
+	if len(candidate) == 0 {
+		return false
+	}
+
+	// Step 1b: Ensure every read field has an IRInitProp in B0 (avoids turning
+	// reads of missing properties into zero-initialized float64 registers).
+	type fieldKey struct {
+		obj VReg
+		idx int
+	}
+	initInB0 := make(map[fieldKey]bool)
+	if fn.Blocks[0] != nil {
+		for _, ins := range fn.Blocks[0].Instrs {
+			if ins.Op == IRInitProp {
+				if root := rootOf(ins.Src1); candidate[root] {
+					initInB0[fieldKey{obj: root, idx: ins.Idx}] = true
+				}
+			}
+		}
+	}
+	for _, blk := range fn.Blocks {
+		if blk == nil {
+			continue
+		}
+		for _, ins := range blk.Instrs {
+			if ins.Op == IRGetProp || ins.Op == IRSetProp {
+				if root := rootOf(ins.Src1); candidate[root] {
+					if !initInB0[fieldKey{obj: root, idx: ins.Idx}] {
+						delete(candidate, root)
+					}
+				}
+			}
+		}
+	}
+	if len(candidate) == 0 {
+		return false
+	}
+
+	// Step 2: Allocate one scalar VReg per (candidateObj, propKeyIdx).
+	fieldReg := make(map[fieldKey]VReg)
+	getFieldReg := func(obj VReg, idx int) VReg {
+		k := fieldKey{obj: obj, idx: idx}
+		if r, ok := fieldReg[k]; ok {
+			return r
+		}
+		r := fn.allocReg(IRTypeAny)
+		fieldReg[k] = r
+		return r
+	}
+
+	// Step 3: Rewrite instructions.
+	changed := false
+	for _, blk := range fn.Blocks {
+		if blk == nil {
+			continue
+		}
+		out := blk.Instrs[:0]
+		for _, ins := range blk.Instrs {
+			switch ins.Op {
+			case IRNewObject:
+				if candidate[ins.Dst] {
+					changed = true
+					continue
+				}
+			case IRMove:
+				if root, isAlias := aliasOf[ins.Dst]; isAlias && candidate[root] {
+					changed = true
+					continue
+				}
+			case IRInitProp:
+				if root := rootOf(ins.Src1); candidate[root] {
+					fr := getFieldReg(root, ins.Idx)
+					out = append(out, IRInstr{Op: IRMove, Dst: fr, Src1: ins.Src2, Src2: NoReg})
+					changed = true
+					continue
+				}
+			case IRGetProp:
+				if root := rootOf(ins.Src1); candidate[root] {
+					fr := getFieldReg(root, ins.Idx)
+					out = append(out, IRInstr{Op: IRMove, Dst: ins.Dst, Src1: fr, Src2: NoReg})
+					changed = true
+					continue
+				}
+			case IRSetProp:
+				if root := rootOf(ins.Src1); candidate[root] {
+					fr := getFieldReg(root, ins.Idx)
+					out = append(out, IRInstr{Op: IRMove, Dst: fr, Src1: ins.Src2, Src2: NoReg})
+					if ins.Dst != NoReg && ins.Dst != ins.Src2 {
+						out = append(out, IRInstr{Op: IRMove, Dst: ins.Dst, Src1: ins.Src2, Src2: NoReg})
+					}
+					changed = true
+					continue
+				}
+			}
+			out = append(out, ins)
+		}
+		blk.Instrs = out
+	}
+	return changed
 }
 
 // Run executes each pass in sequence, optionally dumping IR snapshots.
@@ -175,8 +376,10 @@ func (TypeSpecPass) Run(fn *IRFunction) bool {
 	}
 
 	// Step 2: Fixpoint type propagation & instruction specialization.
-	// Track whether a register is ever written with a non-numeric type so we
-	// don't over-specialize loop-carried registers that hold non-numbers.
+	// Track whether a register can ever hold a non-numeric value so we don't
+	// over-specialize loop-carried registers. Zero-warmup numeric loops like
+	// `let i = 0; for (; i < n; i++)` derive numericness from their initializers
+	// and operands even when runtime feedback is still FBNone.
 	assignedNonNum := make([]bool, len(types))
 	for _, blk := range fn.Blocks {
 		if blk == nil {
@@ -194,7 +397,8 @@ func (TypeSpecPass) Run(fn *IRFunction) bool {
 					assignedNonNum[ins.Dst] = true
 				}
 			case IRAdd, IRSub, IRMul, IRDiv, IRMod, IRNeg, IRBitAnd, IRBitOr, IRBitXor, IRShl, IRShr, IRUShr:
-				if ins.Feedback != FBNumber {
+				// Resolved in the fixpoint below: numeric if operands are numeric (or feedback is FBNumber).
+				if ins.Feedback == FBAny || ins.Feedback == FBString || ins.Feedback == FBBool {
 					assignedNonNum[ins.Dst] = true
 				}
 			case IRMove:
@@ -202,6 +406,37 @@ func (TypeSpecPass) Run(fn *IRFunction) bool {
 			default:
 				assignedNonNum[ins.Dst] = true
 			}
+		}
+	}
+	// Propagate assignedNonNum through IRMove and arithmetic ops (must-be-numeric fixpoint).
+	for iter := 0; iter < 8; iter++ {
+		dirty := false
+		for _, blk := range fn.Blocks {
+			if blk == nil {
+				continue
+			}
+			for _, ins := range blk.Instrs {
+				if ins.Dst == NoReg || assignedNonNum[ins.Dst] {
+					continue
+				}
+				switch ins.Op {
+				case IRMove, IRNeg:
+					if ins.Src1 != NoReg && assignedNonNum[ins.Src1] {
+						assignedNonNum[ins.Dst] = true
+						dirty = true
+					}
+				case IRAdd, IRSub, IRMul, IRDiv, IRMod, IRBitAnd, IRBitOr, IRBitXor, IRShl, IRShr, IRUShr:
+					if (ins.Src1 != NoReg && assignedNonNum[ins.Src1]) || (ins.Src2 != NoReg && assignedNonNum[ins.Src2]) {
+						if ins.Feedback != FBNumber && types[ins.Dst] != IRTypeNumber {
+							assignedNonNum[ins.Dst] = true
+							dirty = true
+						}
+					}
+				}
+			}
+		}
+		if !dirty {
+			break
 		}
 	}
 

@@ -16,7 +16,7 @@ This document defines the Go embedding contract, host capability surface, error/
 | `coldmoon.BuildNavIndex`, `NavIndex`, `NavSymbol`, `NavReference`, `NavScope` | Evolving | Read-only scoped semantic navigation index (`Symbols`, `Definition`, `References`) over explicit `[]Source`. |
 | `std.Register`, `std.NewModuleLoader`, `std.Options`, `std.Capabilities`, `std.PureCapabilities`, `std.FullCapabilities`, `std.Catalog` | Stable | Built-in `std:*` module registration and capability sandboxing. |
 | `runtime.RegisterTerminalRuntime`, `RegisterTerminalRuntimeWithOptions`, `TerminalOptions`, `FilesystemModuleLoader`, `FormatValue`, `CreateConsoleWithWriter` | Stable | Terminal host bindings (`console`, `process.argv`, timers, `print`, `assert`, `assertEqual`) and filesystem ESM loader. |
-| `coldmoon.EngineVM`, `EngineJIT`, `EngineConfig`, `Agent.SetEngineConfig`, `Agent.EngineStats` | Experimental | Opt-in Tier-1 bytecode VM and Tier-2 portable pure-Go IR/JIT pipeline. Default execution remains `EngineAST`. |
+| `coldmoon.EngineAST`, `EngineVM`, `EngineJIT`, `EngineConfig`, `Agent.SetEngineConfig`, `Agent.EngineStats` | Evolving | 3-tier execution pipeline (`EngineJIT` is the default, with pure-Go native ARM64 JIT on supported `!race` builds and `PortableJITBackend` fallback; `EngineVM` is Tier-1 bytecode; `EngineAST` is the spec oracle). |
 | `internal/cli`, `internal/migrate` | Internal | Repository-internal CLI orchestration and standard-JS migration engine; subject to change without semver guarantees. |
 
 ## Host Capabilities & Isolation
@@ -56,10 +56,10 @@ See [docs/std.md](std.md) and [docs/SECURITY.md](SECURITY.md) for full details.
 
 | Area | Standard JS / TS | Coldmoon |
 | --- | --- | --- |
-| Keywords | 45 reserved keywords | 26 reserved keywords (10 contextual keywords usable as ordinary identifiers) |
+| Keywords | 45 reserved keywords | 26 reserved keywords (strict-mode reserved words remain forbidden as ordinary identifiers) |
 | Variable declarations | `var`, `let`, `const` | `let` and `const` only (`var` rejected at parse time) |
 | Equality | `==`, `!=`, `===`, `!==` | `===` and `!==` only (`==`/`!=` rejected at parse time) |
-| `typeof null` | `"object"` | `"null"` |
+| `typeof null` | `"object"` | `"object"` (matches standard JS/TS) |
 | Global `undefined`, `NaN`, `Infinity` | Varies / legacy descriptors | Non-writable, non-configurable |
 | Strict mode | Opt-in (`"use strict"`) | Always strict mode; no sloppy mode |
 | Removed JS features | `with`, `void`, `debugger`, `do...while`, `delete`, `in`, `for...in`, `eval`, magic `arguments`, legacy octals, Annex B object quirks | Removed (use `Reflect.deleteProperty`, `Reflect.has`/`Object.hasOwn`, `for...of`, `...args`, etc.) |

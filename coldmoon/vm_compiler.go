@@ -21,13 +21,23 @@ type compileLocal struct {
 }
 
 type compileLoop struct {
-	label          string
+	labels         []string
 	breakJumps     []int
 	continueJumps  []int
 	continueTarget int // -1 if patched later (e.g. for/while)
 	isSwitch       bool
 	tryDepth       int
 	forLetCells    []int // slots requiring OpCloneCell before continue
+	iterSlot       int   // >= 0 for for...of loops requiring OpForOfClose on early exit
+}
+
+func (l *compileLoop) hasLabel(label string) bool {
+	for _, s := range l.labels {
+		if s == label {
+			return true
+		}
+	}
+	return false
 }
 
 type compileScope struct {
@@ -185,7 +195,7 @@ func (c *compileScope) resolveLocal(name string) *compileLocal {
 }
 
 func (c *compileScope) resolveUpvalue(name string) (int, bool, bool) {
-	if c.parent == nil || c.parent.isScript {
+	if c.parent == nil {
 		return 0, false, false
 	}
 	if idx, ok := c.upvalMap[name]; ok {
@@ -254,6 +264,25 @@ func (c *compileScope) finalize() *BytecodeFunc {
 			}
 		}
 	}
+	for pc, ins := range bf.Code {
+		switch ins.Op {
+		case OpJump, OpJumpIfFalse, OpJumpIfTrue, OpJumpIfNullish, OpJumpIfNotNullish:
+			if int(ins.A) < pc {
+				bf.HasLoopOrCall = true
+			}
+		case OpGetFree:
+			if bf.Name != "" && int(ins.A) >= 0 && int(ins.A) < len(bf.Names) && bf.Names[ins.A] == bf.Name {
+				bf.HasLoopOrCall = true
+			}
+		case OpGetUpvalue:
+			if bf.Name != "" && int(ins.A) >= 0 && int(ins.A) < len(bf.Upvalues) && bf.Upvalues[ins.A].Name == bf.Name {
+				bf.HasLoopOrCall = true
+			}
+		}
+		if bf.HasLoopOrCall {
+			break
+		}
+	}
 	bf.Feedback = make([]TypeFeedback, len(bf.Code))
 	bf.ParamFeedback = make([]TypeFeedback, bf.NumParams)
 	bf.PropICs = make([]PropIC, len(bf.Code))
@@ -311,7 +340,53 @@ func compileFunctionToBytecode(fn *ECMAScriptFunction, parent *compileScope) (*B
 			name = s.Data
 		}
 	}
-	return compileFunctionParts(name, fn.SourceText, fn.FormalParameters, fn.ECMAScriptCode, parent)
+	bc, err := compileFunctionParts(name, fn.SourceText, fn.FormalParameters, fn.ECMAScriptCode, parent)
+	if err != nil {
+		return nil, err
+	}
+	applyTSFuncHints(bc, fn.ScriptOrModule, fn.ECMAScriptCode)
+	return bc, nil
+}
+
+func typeInfoFromScriptOrModule(som ScriptOrModule) *tsTypeInfo {
+	switch s := som.(type) {
+	case *ScriptRecord:
+		return s.TypeInfo
+	case *SourceTextModule:
+		return s.TypeInfo
+	default:
+		return nil
+	}
+}
+
+func applyTSFuncHints(bc *BytecodeFunc, som ScriptOrModule, body *FunctionBody) {
+	if bc == nil || body == nil {
+		return
+	}
+	info := typeInfoFromScriptOrModule(som)
+	if info == nil {
+		return
+	}
+	hints := info.funcHintsOf(body)
+	if hints == nil || !hints.StaticTyped {
+		return
+	}
+	bc.StaticTyped = true
+	bc.ReturnStaticType = hints.ReturnType
+	if len(hints.ParamTypes) > 0 {
+		bc.ParamStaticTypes = make([]IRType, bc.NumParams)
+		for i := 0; i < bc.NumParams && i < len(hints.ParamTypes); i++ {
+			bc.ParamStaticTypes[i] = hints.ParamTypes[i]
+		}
+	}
+	if len(hints.LocalTypes) > 0 {
+		bc.LocalStaticTypes = make([]IRType, bc.NumLocals)
+		for i, name := range bc.LocalNames {
+			if name != "" {
+				bc.LocalStaticTypes[i] = hints.LocalTypes[name]
+			}
+		}
+	}
 }
 
 func compileFunctionParts(name, sourceText string, formals *FormalParameters, body *FunctionBody, parent *compileScope) (*BytecodeFunc, error) {
@@ -407,22 +482,76 @@ func (c *compileScope) compileScriptItem(item StatementListItem) error {
 			// Already hoisted by evaluateInCurrentContext.
 			return nil
 		default:
-			return errUnsupportedAST
+			c.emitEvalNode(it)
+			return nil
 		}
 	case *StatementListItemStatement:
-		return c.compileStmt(it.Statement)
+		savedPC := len(c.fn.Code)
+		savedStack := c.stackCurr
+		savedEvalNodes := len(c.fn.EvalNodes)
+		if err := c.compileStmt(it.Statement); err == errUnsupportedAST {
+			c.fn.Code = c.fn.Code[:savedPC]
+			c.stackCurr = savedStack
+			c.fn.EvalNodes = c.fn.EvalNodes[:savedEvalNodes]
+			c.emitEvalNode(it.Statement)
+			return nil
+		} else {
+			return err
+		}
 	default:
-		return errUnsupportedAST
+		c.emitEvalNode(item)
+		return nil
 	}
+}
+
+func (c *compileScope) emitEvalNode(node ASTNode) {
+	idx := int32(len(c.fn.EvalNodes))
+	c.fn.EvalNodes = append(c.fn.EvalNodes, node)
+	c.emit(OpEvalNode, idx, 0)
+}
+
+func compileModuleToBytecode(mod *SourceTextModule) (*BytecodeFunc, error) {
+	if mod == nil || mod.ECMAScriptCode == nil {
+		return nil, errUnsupportedAST
+	}
+	cs := newCompileScope(nil, "<module>", "", true)
+	for _, item := range mod.ECMAScriptCode.ModuleItemList {
+		switch mi := item.(type) {
+		case *ModuleItemImportDeclaration:
+			// Imports are resolved & linked into ModuleEnvironment before ExecuteModule.
+		case *ModuleItemStatementListItem:
+			if err := cs.compileScriptItem(mi.StatementListItem); err != nil {
+				return nil, err
+			}
+		case *ModuleItemExportDeclaration:
+			cs.emitEvalNode(mi)
+		default:
+			return nil, errUnsupportedAST
+		}
+	}
+	cs.emit(OpUndefined, 0, 0)
+	cs.emit(OpReturn, 0, 0)
+	return cs.finalize(), nil
 }
 
 func (c *compileScope) compileLexicalInitToFree(d *LexicalDeclaration) error {
 	for _, b := range d.BindingList.Items {
 		if b.BindingPattern != nil {
-			return errUnsupportedAST
+			c.emitEvalNode(&StatementListItemDeclaration{Declaration: d})
+			return nil
 		}
+	}
+	savedPC := len(c.fn.Code)
+	savedStack := c.stackCurr
+	for _, b := range d.BindingList.Items {
 		if b.Initializer != nil {
-			if err := c.compileExpr(b.Initializer); err != nil {
+			if err := c.compileExprNamed(b.Initializer, string(b.Identifier)); err != nil {
+				if err == errUnsupportedAST {
+					c.fn.Code = c.fn.Code[:savedPC]
+					c.stackCurr = savedStack
+					c.emitEvalNode(&StatementListItemDeclaration{Declaration: d})
+					return nil
+				}
 				return err
 			}
 		} else {
@@ -483,7 +612,7 @@ func (c *compileScope) compileStatementList(list StatementList, isFunctionBody b
 				for _, b := range d.BindingList.Items {
 					loc := c.resolveLocal(string(b.Identifier))
 					if b.Initializer != nil {
-						if err := c.compileExpr(b.Initializer); err != nil {
+						if err := c.compileExprNamed(b.Initializer, string(b.Identifier)); err != nil {
 							return err
 						}
 					} else {
@@ -530,10 +659,10 @@ func (c *compileScope) compileChildFunc(name, sourceText string, formals *Formal
 }
 
 func (c *compileScope) compileStmt(s Statement) error {
-	return c.compileStmtWithLabel(s, "")
+	return c.compileStmtWithLabels(s, nil)
 }
 
-func (c *compileScope) compileStmtWithLabel(s Statement, label string) error {
+func (c *compileScope) compileStmtWithLabels(s Statement, labels []string) error {
 	if s == nil {
 		return nil
 	}
@@ -572,25 +701,30 @@ func (c *compileScope) compileStmtWithLabel(s Statement, label string) error {
 		return nil
 	case *BreakableStatement:
 		if st.IterationStatement != nil {
-			return c.compileIteration(st.IterationStatement, label)
+			return c.compileIteration(st.IterationStatement, labels)
 		}
 		if st.SwitchStatement != nil {
-			return c.compileSwitch(st.SwitchStatement, label)
+			return c.compileSwitch(st.SwitchStatement, labels)
 		}
 		return errUnsupportedAST
 	case *WhileStatement:
-		return c.compileWhile(st, label)
+		return c.compileWhile(st, labels)
 	case *ForStatement:
-		return c.compileFor(st, label)
+		return c.compileFor(st, labels)
 	case *ForOfStatement:
-		return c.compileForOf(st, label)
+		return c.compileForOf(st, labels)
 	case *LabelledStatement:
-		return c.compileStmtWithLabel(st.Item, string(st.Label))
+		return c.compileStmtWithLabels(st.Item, append(labels, string(st.Label)))
 	case *BreakStatement:
 		return c.compileBreak(string(st.Label))
 	case *StatementContinue:
 		return c.compileContinue(string(st.Label))
 	case *ReturnStatement:
+		for i := len(c.loops) - 1; i >= 0; i-- {
+			if c.loops[i].iterSlot >= 0 {
+				c.emit(OpForOfClose, int32(c.loops[i].iterSlot), 0)
+			}
+		}
 		if st.Expression != nil {
 			if err := c.compileExpr(st.Expression); err != nil {
 				return err
@@ -613,24 +747,25 @@ func (c *compileScope) compileStmtWithLabel(s Statement, label string) error {
 	}
 }
 
-func (c *compileScope) compileIteration(it IterationStatement, label string) error {
+func (c *compileScope) compileIteration(it IterationStatement, labels []string) error {
 	switch st := it.(type) {
 	case *WhileStatement:
-		return c.compileWhile(st, label)
+		return c.compileWhile(st, labels)
 	case *ForStatement:
-		return c.compileFor(st, label)
+		return c.compileFor(st, labels)
 	case *ForOfStatement:
-		return c.compileForOf(st, label)
+		return c.compileForOf(st, labels)
 	default:
 		return errUnsupportedAST
 	}
 }
 
-func (c *compileScope) pushLoop(label string, isSwitch bool) *compileLoop {
+func (c *compileScope) pushLoop(labels []string, isSwitch bool) *compileLoop {
 	l := &compileLoop{
-		label:          label,
+		labels:         labels,
 		continueTarget: -1,
 		isSwitch:       isSwitch,
+		iterSlot:       -1,
 	}
 	c.loops = append(c.loops, l)
 	return l
@@ -646,7 +781,12 @@ func (c *compileScope) popLoop(l *compileLoop) {
 func (c *compileScope) compileBreak(label string) error {
 	for i := len(c.loops) - 1; i >= 0; i-- {
 		l := c.loops[i]
-		if label == "" || l.label == label {
+		if label == "" || l.hasLabel(label) {
+			for j := len(c.loops) - 1; j >= i; j-- {
+				if c.loops[j].iterSlot >= 0 {
+					c.emit(OpForOfClose, int32(c.loops[j].iterSlot), 0)
+				}
+			}
 			pc := c.emitJump(OpJump)
 			l.breakJumps = append(l.breakJumps, pc)
 			return nil
@@ -661,7 +801,7 @@ func (c *compileScope) compileContinue(label string) error {
 		if l.isSwitch {
 			continue
 		}
-		if label == "" || l.label == label {
+		if label == "" || l.hasLabel(label) {
 			if l.continueTarget >= 0 {
 				c.emit(OpJump, int32(l.continueTarget), 0)
 			} else {
@@ -674,9 +814,9 @@ func (c *compileScope) compileContinue(label string) error {
 	return errUnsupportedAST
 }
 
-func (c *compileScope) compileWhile(st *WhileStatement, label string) error {
+func (c *compileScope) compileWhile(st *WhileStatement, labels []string) error {
 	loopStart := len(c.fn.Code)
-	l := c.pushLoop(label, false)
+	l := c.pushLoop(labels, false)
 	l.continueTarget = loopStart
 
 	if err := c.compileExpr(st.Condition); err != nil {
@@ -692,7 +832,7 @@ func (c *compileScope) compileWhile(st *WhileStatement, label string) error {
 	return nil
 }
 
-func (c *compileScope) compileFor(st *ForStatement, label string) error {
+func (c *compileScope) compileFor(st *ForStatement, labels []string) error {
 	c.pushBlock()
 	var forLexLocals []*compileLocal
 	if st.Initializer != nil {
@@ -734,7 +874,8 @@ func (c *compileScope) compileFor(st *ForStatement, label string) error {
 		exitJump = c.emitJump(OpJumpIfFalse)
 	}
 
-	l := c.pushLoop(label, false)
+	l := c.pushLoop(labels, false)
+	childrenBefore := len(c.fn.Children)
 	if err := c.compileStmt(st.Body); err != nil {
 		return err
 	}
@@ -744,9 +885,11 @@ func (c *compileScope) compileFor(st *ForStatement, label string) error {
 		c.patchJumpTo(pc, incStart)
 	}
 	// Per-iteration cell cloning for `for (let i = ...)` captured by closures.
-	for _, loc := range forLexLocals {
-		if loc.captured {
-			c.emit(OpCloneCell, int32(loc.slot), 0)
+	if len(c.fn.Children) > childrenBefore {
+		for _, loc := range forLexLocals {
+			if loc.captured {
+				c.emit(OpCloneCell, int32(loc.slot), 0)
+			}
 		}
 	}
 	if st.Increment != nil {
@@ -764,7 +907,7 @@ func (c *compileScope) compileFor(st *ForStatement, label string) error {
 	return nil
 }
 
-func (c *compileScope) compileForOf(st *ForOfStatement, label string) error {
+func (c *compileScope) compileForOf(st *ForOfStatement, labels []string) error {
 	if st.IsAwait {
 		return errUnsupportedAST
 	}
@@ -797,8 +940,9 @@ func (c *compileScope) compileForOf(st *ForOfStatement, label string) error {
 	}
 
 	loopStart := len(c.fn.Code)
-	l := c.pushLoop(label, false)
+	l := c.pushLoop(labels, false)
 	l.continueTarget = loopStart
+	l.iterSlot = iterSlot
 
 	c.emit(OpGetLocal, int32(iterSlot), 0)
 	c.emit(OpForOfNext, 0, 0) // pushes value if !done, jumps to exit if done -> Wait: use B=exitPC
@@ -809,9 +953,17 @@ func (c *compileScope) compileForOf(st *ForOfStatement, label string) error {
 		c.emitSetVar(targetName)
 		c.emit(OpPop, 0, 0)
 	}
+	bodyStart := len(c.fn.Code)
 	if err := c.compileStmt(st.Body); err != nil {
 		return err
 	}
+	bodyEnd := len(c.fn.Code)
+	c.fn.TryTable = append(c.fn.TryTable, TryHandler{
+		StartPC:     bodyStart,
+		EndPC:       bodyEnd,
+		IsIterClose: true,
+		IterSlot:    iterSlot,
+	})
 	c.emit(OpJump, int32(loopStart), 0)
 	c.fn.Code[exitPC].B = int32(len(c.fn.Code))
 	c.popLoop(l)
@@ -819,7 +971,7 @@ func (c *compileScope) compileForOf(st *ForOfStatement, label string) error {
 	return nil
 }
 
-func (c *compileScope) compileSwitch(st *SwitchStatement, label string) error {
+func (c *compileScope) compileSwitch(st *SwitchStatement, labels []string) error {
 	if err := c.compileExpr(st.Expression); err != nil {
 		return err
 	}
@@ -827,7 +979,7 @@ func (c *compileScope) compileSwitch(st *SwitchStatement, label string) error {
 	c.emit(OpInitLocal, int32(discSlot), 0)
 
 	cb := st.CaseBlock
-	l := c.pushLoop(label, true)
+	l := c.pushLoop(labels, true)
 	c.pushBlock()
 
 	// Pre-collect case test jumps.
@@ -985,7 +1137,7 @@ func (c *compileScope) compileExpr(e Expression) error {
 					return err
 				}
 			case *ArrayElementElision:
-				c.emit(OpUndefined, 0, 0)
+				return errUnsupportedAST
 			default:
 				return errUnsupportedAST
 			}
@@ -1218,6 +1370,7 @@ func (c *compileScope) compileOptional(o *OptionalExpression) error {
 	var shortJumps []int
 	for _, prop := range o.Properties {
 		if prop.Optional {
+			c.emit(OpDup, 0, 0)
 			shortJumps = append(shortJumps, c.emitJump(OpJumpIfNullish))
 		}
 		switch {
@@ -1418,13 +1571,49 @@ func (c *compileScope) compileUpdate(u *UpdateExpression) error {
 	return errUnsupportedAST
 }
 
+func (c *compileScope) compileExprNamed(e Expression, inferredName string) error {
+	if inferredName != "" {
+		unwrapped := e
+		for {
+			switch ex := unwrapped.(type) {
+			case *ExpressionPrimary:
+				unwrapped = ex.PrimaryExpression
+			case *ParenthesizedExpression:
+				unwrapped = ex.Expression
+			default:
+				goto done
+			}
+		}
+	done:
+		switch ex := unwrapped.(type) {
+		case *FunctionExpression:
+			if ex.Identifier == "" {
+				idx, err := c.compileChildFunc(inferredName, ex.SourceText, ex.FormalParameters, ex.Body, false)
+				if err != nil {
+					return err
+				}
+				c.emit(OpClosure, idx, 0)
+				return nil
+			}
+		case *ArrowFunction:
+			idx, err := c.compileChildFunc(inferredName, ex.SourceText, ex.FormalParameters, ex.Body, true)
+			if err != nil {
+				return err
+			}
+			c.emit(OpClosure, idx, 0)
+			return nil
+		}
+	}
+	return c.compileExpr(e)
+}
+
 func (c *compileScope) compileAssign(a *AssignmentExpression) error {
 	// Identifier assignment
 	if id, ok := unwrapIdentRef(a.Left.Expression); ok {
 		name := string(id.Identifier)
 		switch a.Operator {
 		case AssignmentOperatorAssign:
-			if err := c.compileExpr(a.Right); err != nil {
+			if err := c.compileExprNamed(a.Right, name); err != nil {
 				return err
 			}
 			c.emitSetVar(name)
@@ -1442,7 +1631,7 @@ func (c *compileScope) compileAssign(a *AssignmentExpression) error {
 				j = c.emitJump(OpJumpIfNotNullish)
 			}
 			c.emit(OpPop, 0, 0)
-			if err := c.compileExpr(a.Right); err != nil {
+			if err := c.compileExprNamed(a.Right, name); err != nil {
 				return err
 			}
 			c.emitSetVar(name)

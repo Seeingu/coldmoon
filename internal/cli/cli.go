@@ -40,7 +40,7 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
-      --engine <mode>           Execution tier: ast (default), vm, or jit (experimental)
+      --engine <mode>           Execution tier: jit (default), vm, or ast (spec oracle)
       --dump-bytecode           Dump compiled Tier-1 bytecode (with --engine vm|jit)
       --dump-ir                 Dump Tier-2 micro-IR passes (with --engine jit)
       --jit-stats               Print VM/JIT execution statistics
@@ -461,7 +461,7 @@ func newTerminalRealm(invocation Invocation, argv []string) (*coldmoon.Realm, *r
 }
 
 func configureEngine(realm *coldmoon.Realm, options commandOptions, dumpWriter io.Writer) {
-	mode := coldmoon.EngineAST
+	mode := realm.Agent.ExecutionEngine()
 	if options.engine != "" {
 		if parsed, err := coldmoon.ParseExecutionEngine(options.engine); err == nil {
 			mode = parsed

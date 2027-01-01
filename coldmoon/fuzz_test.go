@@ -53,7 +53,7 @@ func FuzzParseAndCheckTS(f *testing.F) {
 		`enum Dir { Up, Down, Left, Right } const d: Dir = Dir.Up; const name = Dir[d];`,
 		`const enum Flags { A = 1, B = 2 } const x = Flags.A | Flags.B;`,
 		`type Res = { ok: true; val: number } | { ok: false; err: string }; function f(r: Res): number { if (r.ok) return r.val; return r.err.length; }`,
-		`function check(x: unknown): string { if (typeof x === "null") return "null"; if (typeof x === "string") return x; return "other"; }`,
+		`function check(x: unknown): string { if (x === null) return "null"; if (typeof x === "string") return x; return "other"; }`,
 		`const cfg = { port: 8080 } satisfies Record<string, number>; const k = "x" as const;`,
 		`function isStr(x: unknown): x is string { return typeof x === "string"; }`,
 		`import type { Foo } from "./foo.ts"; export type Bar = Foo | null;`,

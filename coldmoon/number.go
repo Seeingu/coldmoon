@@ -82,7 +82,27 @@ type NumberValue struct {
 
 var _ Value = (*NumberValue)(nil)
 
+const (
+	smallIntMin = -128
+	smallIntMax = 1024
+)
+
+var smallIntCache = func() [smallIntMax - smallIntMin + 1]*NumberValue {
+	var cache [smallIntMax - smallIntMin + 1]*NumberValue
+	for i := smallIntMin; i <= smallIntMax; i++ {
+		n := &NumberValue{Data: JSNumber(i)}
+		n.Value = NewBaseValue(n)
+		cache[i-smallIntMin] = n
+	}
+	return cache
+}()
+
 func NewNumberValue(v JSNumber) *NumberValue {
+	f := float64(v)
+	i := int(f)
+	if float64(i) == f && i >= smallIntMin && i <= smallIntMax && !(f == 0 && math.Signbit(f)) {
+		return smallIntCache[i-smallIntMin]
+	}
 	n := &NumberValue{
 		Data: v,
 	}
@@ -444,7 +464,7 @@ func NewNumberConstructor(realm *Realm) ObjectType {
 			bigintPrim, isBigInt := prim.(*BigIntValue)
 			if isBigInt {
 				data, _ := strconv.ParseFloat(bigintPrim.String(), 64)
-				n.Data = JSNumber(data)
+				n = NewNumberValue(JSNumber(data))
 			} else {
 				_n, isAbrupt, rt := ReturnIfAbrupt(prim.ToNumber(agent), co)
 				if isAbrupt {

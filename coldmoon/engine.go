@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// ExecutionEngine selects the execution tier used for ordinary JavaScript
-// scripts and functions. EngineAST remains the default and serves as the spec
-// oracle and transparent per-function fallback.
+// ExecutionEngine selects the execution tier used for ordinary JavaScript and
+// TypeScript scripts and functions. EngineJIT is the default; EngineAST serves
+// as the spec oracle and transparent per-function fallback.
 type ExecutionEngine uint8
 
 const (
@@ -132,11 +132,12 @@ func (a *Agent) SetJITBackend(b JITBackend) {
 	a.jitBackend = b
 }
 
-// JITBackend returns the active Tier-2 backend, initializing the portable Go
-// backend lazily.
+// JITBackend returns the active Tier-2 backend, initializing the default
+// backend lazily (native ARM64 with portable Go fallback on supported !race
+// builds; PortableJITBackend otherwise).
 func (a *Agent) JITBackend() JITBackend {
 	if a.jitBackend == nil {
-		a.jitBackend = NewPortableJITBackend()
+		a.jitBackend = NewDefaultJITBackend()
 	}
 	return a.jitBackend
 }

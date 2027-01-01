@@ -56,14 +56,12 @@ func NewObject(agent *Agent, prototype ObjectType, typeName string) *Object {
 	o := &Object{
 		typeName: typeName,
 		data: &Data{
-			id:                agent.UniqueObjectId(),
-			agent:             agent,
-			prototype:         prototype,
-			extensible:        true,
-			internalSlotNames: map[string]any{},
-			internalMethods:   NewInternalMethods(),
-			propertyStorage:   NewPropertyStorage(),
-			privateElements:   make(map[PrivateName]*PrivateElement),
+			id:              agent.UniqueObjectId(),
+			agent:           agent,
+			prototype:       prototype,
+			extensible:      true,
+			internalMethods: NewInternalMethods(),
+			propertyStorage: NewPropertyStorageWithShapes(agent.Shapes),
 		},
 	}
 	return o
@@ -71,8 +69,12 @@ func NewObject(agent *Agent, prototype ObjectType, typeName string) *Object {
 
 func NewObjectV2(agent *Agent, prototype ObjectType, typeName string, additionalInternalSlotsList []string) *Object {
 	o := NewObject(agent, prototype, typeName)
-	for _, slot := range additionalInternalSlotsList {
-		o.data.internalSlotNames[slot] = nil
+	if len(additionalInternalSlotsList) > 0 {
+		slots := make(map[string]any, len(additionalInternalSlotsList))
+		for _, slot := range additionalInternalSlotsList {
+			slots[slot] = nil
+		}
+		o.data.internalSlotNames = slots
 	}
 	return o
 }
@@ -84,15 +86,24 @@ func (o *Object) Prototype() ObjectType {
 }
 
 func (o *Object) SetSlot(name string, value any) {
+	if o.data.internalSlotNames == nil {
+		o.data.internalSlotNames = make(map[string]any, 4)
+	}
 	o.data.internalSlotNames[name] = value
 }
 
 func (o *Object) GetSlot(name string) (value any, ok bool) {
+	if o.data.internalSlotNames == nil {
+		return nil, false
+	}
 	value, ok = o.data.internalSlotNames[name]
 	return
 }
 
 func (o *Object) HasSlot(name string) bool {
+	if o.data.internalSlotNames == nil {
+		return false
+	}
 	v, ok := o.data.internalSlotNames[name]
 	if !ok {
 		return false
@@ -556,6 +567,9 @@ func (o *Object) PrivateFieldAdd(privateName PrivateName, value Value) {
 	if entry != nil {
 		o.Agent().ThrowTypeError("private field already exists")
 	}
+	if o.data.privateElements == nil {
+		o.data.privateElements = make(map[PrivateName]*PrivateElement, 2)
+	}
 	o.data.privateElements[privateName] = &PrivateElement{
 		Kind:  PrivateElementKindField,
 		Value: value,
@@ -586,6 +600,9 @@ func (o *Object) DefineField(field *ClassFieldDefinition) {
 }
 
 func (o *Object) PrivateElementFind(privateName PrivateName) *PrivateElement {
+	if o.data.privateElements == nil {
+		return nil
+	}
 	return o.data.privateElements[privateName]
 }
 
@@ -599,6 +616,9 @@ func (o *Object) PrivateMethodOrAccessorAdd(
 	entry := o.PrivateElementFind(privateName)
 	if entry != nil {
 		panic("TypeError")
+	}
+	if o.data.privateElements == nil {
+		o.data.privateElements = make(map[PrivateName]*PrivateElement, 2)
 	}
 	o.data.privateElements[privateName] = method
 }

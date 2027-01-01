@@ -15,7 +15,7 @@ Coldmoon pairs a minimal, 26-keyword strict JavaScript core with native, `tsconf
 - **Modernized Strict JS Core** — Standard modern JavaScript syntax (`let`/`const`, classes, ES modules, arrow functions, async/await, generators, destructuring, optional chaining, nullish coalescing, private elements) with legacy baggage removed:
   - Always strict mode with a single lexical scope (`var` and `with` removed)
   - Strict equality only (`===`/`!==`; loose `==`/`!=` is rejected at parse time)
-  - Fixed `typeof null === "null"` and immutable global `undefined`, `NaN`, and `Infinity`
+  - Standard `typeof null === "object"` (strict subset of standard TS/JS) and immutable global `undefined`, `NaN`, and `Infinity`
   - 26 reserved keywords (down from 45); `void`, `debugger`, `do`, `delete`, `in`/`for...in`, `eval`, magic `arguments`, and Annex B object quirks removed
 - **Zero-Config Native TypeScript** — Run and type-check `.ts` and `.mts` files directly (or inline, stdin, and REPL via `--ts`) with no `tsconfig.json` and no external transpiler:
   - Always-strict built-in static type checker that reports errors before any user code executes
@@ -86,7 +86,7 @@ Options:
       --check                   Parse (and type-check TypeScript) without executing
       --input-type <type>       Treat input as script or module
       --ts                      Enable TypeScript mode for inline, stdin, or REPL input
-      --engine <mode>           Execution tier: ast (default), vm, or jit (experimental)
+      --engine <mode>           Execution tier: jit (default), vm, or ast (spec oracle)
       --dump-bytecode           Dump compiled Tier-1 bytecode (with --engine vm|jit)
       --dump-ir                 Dump Tier-2 micro-IR passes (with --engine jit)
       --jit-stats               Print VM/JIT execution statistics
@@ -182,7 +182,7 @@ coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.j
 | `--no-verify` | Skip post-migration `coldmoon.CheckSourceDiagnostics` check |
 | `--input-type <script\|module>` | Verify migrated output as script or module |
 | `--loose-equality <helper\|strict>` | Lower `==`/`!=` via an ECMAScript helper (default) or directly to `===`/`!==` |
-| `--typeof-null <compat\|native>` | Preserve JS `typeof null === "object"` (default) or adopt Coldmoon native `"null"` |
+| `--typeof-null <compat\|native>` | Accepted for compatibility (Coldmoon natively uses standard JS `typeof null === "object"`) |
 | `--json` | Emit one `schemaVersion: "1"` JSON envelope (`mode: "migrate"`) to stdout |
 
 Handled rewrites include `var` → `let` (with scope-aware hoisting), `==`/`!=` (specializing `null`/`undefined` and `typeof` checks), `typeof null` compat, `arguments` → rest parameters (preserving `.length`), duplicate parameters, `delete`, `in`, `for...in`, `do...while`, `void`, `debugger`, `{ __proto__: ... }`, legacy octal literals/escapes, and `Function('return this')()`. Non-lowerable constructs (`with`, `eval`, unqualified `delete`, dynamic `Function(...)`) emit structured warnings.

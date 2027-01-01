@@ -10,9 +10,37 @@ import (
 
 type ArrayObject struct {
 	*Object
+	packed   []float64
+	isPacked bool
+}
+
+func (a *ArrayObject) materializePacked() {
+	if !a.isPacked {
+		return
+	}
+	elems := a.packed
+	a.isPacked = false
+	a.packed = nil
+	for i, f := range elems {
+		OrdinaryDefineOwnProperty(a, NewIntegerIndexPropertyKey(JSInt(i)), &PropertyDescriptor{
+			Value:        NewNumberValue(JSNumber(f)),
+			Writable:     true,
+			Enumerable:   true,
+			Configurable: true,
+		})
+	}
+	OrdinaryDefineOwnProperty(a, NewStringPropertyKey("length"), &PropertyDescriptor{
+		Value:        NewNumberValue(JSNumber(len(elems))),
+		Writable:     true,
+		Enumerable:   false,
+		Configurable: false,
+	})
 }
 
 func getArrayLength(array ObjectType) JSInt {
+	if arr, ok := array.(*ArrayObject); ok && arr.isPacked {
+		return JSInt(len(arr.packed))
+	}
 	lengthDesc := OrdinaryGetOwnProperty(array, NewStringPropertyKey("length"))
 	Assert(lengthDesc.IsDataDescriptor())
 	return lengthDesc.Value.(*NumberValue).Data.ToInt()
@@ -23,8 +51,58 @@ func getArrayLength(array ObjectType) JSInt {
 // proto is optional
 func ArrayCreate(agent *Agent, length JSInt, proto ObjectType) *ArrayObject {
 	realm := agent.CurrentRealm()
+	if float64(length) > POW_2_32-1 {
+		panic("RangeError")
+	}
+
+	if proto == nil {
+		proto = realm.Intrinsics.ArrayPrototype
+	}
+
+	arr := &ArrayObject{
+		Object: NewObject(agent, proto, "Array"),
+	}
+	arr.ref = arr
+
+	methods := arr.Object.internalMethods()
 	// 10.4.2.1
-	defineOwnProperty := func(array ObjectType, p PropertyKey, desc *PropertyDescriptor) (co Completion[bool]) {
+	methods.DefineOwnProperty = func(array ObjectType, p PropertyKey, desc *PropertyDescriptor) (co Completion[bool]) {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			if pk, isStr := p.(StringPropertyKey); isStr && pk.Value == "length" {
+				if desc.Value != nil && desc.IsDataDescriptor() && !desc.WritableSet && !desc.EnumerableSet && !desc.ConfigurableSet {
+					if nv, ok := desc.Value.(*NumberValue); ok {
+						newLen := int(nv.Data)
+						if newLen >= 0 && JSNumber(newLen) == nv.Data && newLen <= len(a.packed) {
+							a.packed = a.packed[:newLen]
+							co.value = true
+							return
+						}
+					}
+				}
+				a.materializePacked()
+				return ArraySetLength(agent, array, desc)
+			}
+			if idx, err := p.GetIndex(); err == nil && idx >= 0 && int(idx) <= len(a.packed) {
+				isDefaultData := desc.Value != nil &&
+					(!desc.WritableSet || desc.Writable) &&
+					(!desc.EnumerableSet || desc.Enumerable) &&
+					(!desc.ConfigurableSet || desc.Configurable) &&
+					desc.Get == nil && desc.Set == nil
+				if isDefaultData {
+					if nv, ok := desc.Value.(*NumberValue); ok {
+						i := int(idx)
+						if i == len(a.packed) {
+							a.packed = append(a.packed, float64(nv.Data))
+						} else {
+							a.packed[i] = float64(nv.Data)
+						}
+						co.value = true
+						return
+					}
+				}
+			}
+			a.materializePacked()
+		}
 		propertyKeyString, ok := p.(StringPropertyKey)
 		if ok && propertyKeyString.Value == "length" {
 			return ArraySetLength(agent, array, desc)
@@ -61,20 +139,98 @@ func ArrayCreate(agent *Agent, length JSInt, proto ObjectType) *ArrayObject {
 		co.value = true
 		return
 	}
-
-	if float64(length) > POW_2_32-1 {
-		panic("RangeError")
+	methods.GetOwnProperty = func(array ObjectType, p PropertyKey) *PropertyDescriptor {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			if pk, isStr := p.(StringPropertyKey); isStr && pk.Value == "length" {
+				return &PropertyDescriptor{
+					Value:        NewNumberValue(JSNumber(len(a.packed))),
+					Writable:     true,
+					Enumerable:   false,
+					Configurable: false,
+				}
+			}
+			if idx, err := p.GetIndex(); err == nil && idx >= 0 && int(idx) < len(a.packed) {
+				return &PropertyDescriptor{
+					Value:        NewNumberValue(JSNumber(a.packed[int(idx)])),
+					Writable:     true,
+					Enumerable:   true,
+					Configurable: true,
+				}
+			}
+			return nil
+		}
+		return InternalGetOwnProperty(array, p)
+	}
+	methods.Get = func(array ObjectType, p PropertyKey, receiver Value) CompletionValue {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			if pk, isStr := p.(StringPropertyKey); isStr && pk.Value == "length" {
+				return NewNumberValue(JSNumber(len(a.packed))).ToCompletion()
+			}
+			if idx, err := p.GetIndex(); err == nil && idx >= 0 && int(idx) < len(a.packed) {
+				return NewNumberValue(JSNumber(a.packed[int(idx)])).ToCompletion()
+			}
+			if parent := a.Prototype(); parent != nil {
+				return parent.internalMethods().Get(parent, p, receiver)
+			}
+			return UndefinedValue.ToCompletion()
+		}
+		return InternalGet(array, p, receiver)
+	}
+	methods.HasProperty = func(array ObjectType, p PropertyKey) Completion[bool] {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			if pk, isStr := p.(StringPropertyKey); isStr && pk.Value == "length" {
+				return Completion[bool]{value: true}
+			}
+			if idx, err := p.GetIndex(); err == nil && idx >= 0 && int(idx) < len(a.packed) {
+				return Completion[bool]{value: true}
+			}
+			if parent := a.Prototype(); parent != nil {
+				return parent.internalMethods().HasProperty(parent, p)
+			}
+			return Completion[bool]{}
+		}
+		return InternalHasProperty(array, p)
+	}
+	methods.Delete = func(array ObjectType, p PropertyKey) Completion[bool] {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			if idx, err := p.GetIndex(); err == nil && idx >= 0 && int(idx) < len(a.packed) {
+				a.materializePacked()
+			} else if pk, isStr := p.(StringPropertyKey); isStr && pk.Value == "length" {
+				return Completion[bool]{value: false}
+			} else {
+				return Completion[bool]{value: true}
+			}
+		}
+		return InternalDelete(array, p)
+	}
+	methods.OwnPropertyKeys = func(array ObjectType) []PropertyKey {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			keys := make([]PropertyKey, len(a.packed)+1)
+			for i := range a.packed {
+				keys[i] = NewStringPropertyKey(NewNumberValue(JSNumber(i)).String())
+			}
+			keys[len(a.packed)] = NewStringPropertyKey("length")
+			return keys
+		}
+		return InternalOwnPropertyKeys(array)
+	}
+	methods.PreventExtensions = func(array ObjectType) bool {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			a.materializePacked()
+		}
+		return InternalPreventExtensions(array)
+	}
+	methods.SetPrototypeOf = func(array ObjectType, v ObjectType) bool {
+		if a, ok := array.(*ArrayObject); ok && a.isPacked {
+			a.materializePacked()
+		}
+		return InternalSetPrototypeOf(array, v)
 	}
 
-	if proto == nil {
-		proto = realm.Intrinsics.ArrayPrototype
+	if length == 0 && proto == realm.Intrinsics.ArrayPrototype {
+		arr.isPacked = true
+		return arr
 	}
-
-	arr := &ArrayObject{
-		Object: NewObject(agent, proto, "Array"),
-	}
-	arr.ref = arr
-	arr.Object.internalMethods().DefineOwnProperty = defineOwnProperty
 	OrdinaryDefineOwnProperty(arr, NewStringPropertyKey("length"), &PropertyDescriptor{
 		Value:        NewNumberValue(length.ToNumber()),
 		Writable:     true,
@@ -648,6 +804,23 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var push BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
+		if ov, ok := this.(*ObjectValue); ok {
+			if a, ok := ov.Object.(*ArrayObject); ok && a.isPacked && a.Extensible() {
+				allNum := true
+				for _, arg := range args {
+					if _, isNum := arg.(*NumberValue); !isNum {
+						allNum = false
+						break
+					}
+				}
+				if allNum {
+					for _, arg := range args {
+						a.packed = append(a.packed, float64(arg.(*NumberValue).Data))
+					}
+					return NewNumberValue(JSNumber(len(a.packed)))
+				}
+			}
+		}
 		array, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt

@@ -116,22 +116,36 @@ func (p *Parser) withAsyncGeneratorScope(inAsync, inGenerator bool, parse func()
 	parse()
 }
 
-func (p *Parser) checkContextualIdentifierAllowed(name string) {
-	if p.inAsync && name == "await" {
-		panic(p.earlyError("'await' is not allowed as an identifier in an async context"))
+// standardStrictReservedIdentifiers lists ECMAScript / TypeScript strict-mode
+// reserved words that Coldmoon removes from keywordsMap (or treats
+// contextually) while still forbidding them as ordinary variable, parameter,
+// or label identifiers so every valid Coldmoon program remains a strict subset
+// of standard TypeScript.
+func isStandardStrictReservedIdentifier(name string) bool {
+	switch name {
+	case "extends", "catch", "finally", "static", "yield",
+		"implements", "interface", "package", "private", "protected", "public":
+		return true
 	}
-	if p.inGenerator && name == "yield" {
-		panic(p.earlyError("'yield' is not allowed as an identifier in a generator context"))
+	return false
+}
+
+func (p *Parser) checkContextualIdentifierAllowed(name string) {
+	if isStandardStrictReservedIdentifier(name) {
+		panic(p.earlyError("'" + name + "' is a reserved word in strict-mode TypeScript/JavaScript"))
+	}
+	if (p.inAsync || p.inModule) && name == "await" {
+		panic(p.earlyError("'await' is not allowed as an identifier in an async or module context"))
 	}
 }
 
 func (p *Parser) validateContextualIdentifiersInParams(params *FormalParameters, inAsync, inGenerator bool) {
 	for _, name := range params.BoundNames() {
-		if inAsync && name == "await" {
-			panic(p.earlyError("'await' is not allowed as a parameter name in an async function"))
+		if isStandardStrictReservedIdentifier(string(name)) {
+			panic(p.earlyError("'" + string(name) + "' is a reserved word in strict-mode TypeScript/JavaScript"))
 		}
-		if inGenerator && name == "yield" {
-			panic(p.earlyError("'yield' is not allowed as a parameter name in a generator function"))
+		if (inAsync || p.inModule) && name == "await" {
+			panic(p.earlyError("'await' is not allowed as a parameter name in an async or module context"))
 		}
 	}
 }
@@ -3106,15 +3120,7 @@ func (p *Parser) superCall() (*SuperCall, bool) {
 }
 
 func (p *Parser) hasLineTerminatorBetween(previous, next Token) bool {
-	if previous.EndIndex < 0 || next.StartIndex < previous.EndIndex || next.StartIndex > len(p.tokenizer.SourceText) {
-		return false
-	}
-	for _, ch := range p.tokenizer.SourceText[previous.EndIndex:next.StartIndex] {
-		if lo.Contains(lineTerminators, ch) {
-			return true
-		}
-	}
-	return false
+	return p.tokenizer.hasLineTerminatorBetween(previous, next)
 }
 
 func (p *Parser) followedByLineTerminator(previous Token) bool {

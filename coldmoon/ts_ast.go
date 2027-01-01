@@ -417,6 +417,16 @@ type tsScopeDecls struct {
 	TypeExports       []*tsTypeExportDecl
 }
 
+// tsFuncTypeHints carries static TypeScript type information harvested during
+// type checking into the Tier-1 VM and Tier-2 JIT compiler for zero-warmup
+// type-directed compilation.
+type tsFuncTypeHints struct {
+	ParamTypes  []IRType
+	ReturnType  IRType
+	LocalTypes  map[string]IRType
+	StaticTyped bool
+}
+
 // tsTypeInfo is a parser-populated side-table that keeps TypeScript metadata
 // completely decoupled from runtime JS AST structs.
 type tsTypeInfo struct {
@@ -429,6 +439,7 @@ type tsTypeInfo struct {
 	TypeWrappers map[Expression][]tsExprWrapper
 	CallTypeArgs map[any][]tsTypeNode
 	ScopeDecls   map[any]*tsScopeDecls
+	FuncHints    map[*FunctionBody]*tsFuncTypeHints
 	// NonAssignableExpr tracks unparenthesized `as` / `satisfies` expressions
 	// that cannot be used directly as the LHS of an assignment.
 	NonAssignableExpr map[Expression]bool
@@ -445,8 +456,26 @@ func newTSTypeInfo() *tsTypeInfo {
 		TypeWrappers:      make(map[Expression][]tsExprWrapper),
 		CallTypeArgs:      make(map[any][]tsTypeNode),
 		ScopeDecls:        make(map[any]*tsScopeDecls),
+		FuncHints:         make(map[*FunctionBody]*tsFuncTypeHints),
 		NonAssignableExpr: make(map[Expression]bool),
 	}
+}
+
+func (info *tsTypeInfo) recordFuncHints(body *FunctionBody, h *tsFuncTypeHints) {
+	if info == nil || body == nil || h == nil {
+		return
+	}
+	if info.FuncHints == nil {
+		info.FuncHints = make(map[*FunctionBody]*tsFuncTypeHints)
+	}
+	info.FuncHints[body] = h
+}
+
+func (info *tsTypeInfo) funcHintsOf(body *FunctionBody) *tsFuncTypeHints {
+	if info == nil || body == nil || info.FuncHints == nil {
+		return nil
+	}
+	return info.FuncHints[body]
 }
 
 func (info *tsTypeInfo) recordSpan(node any, start, end int) {

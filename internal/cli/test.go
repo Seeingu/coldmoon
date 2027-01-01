@@ -19,7 +19,7 @@ Usage:
 
 Options:
       --filter <pattern>        Run only tests matching a substring or /regex/flags pattern
-      --engine <mode>           Execution tier: ast (default), vm, or jit (experimental)
+      --engine <mode>           Execution tier: jit (default), vm, or ast (spec oracle)
       --json                    Emit structured JSON output to stdout
   -h, --help                    Show this help
       --                        End option parsing

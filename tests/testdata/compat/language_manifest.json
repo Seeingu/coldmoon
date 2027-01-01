@@ -435,7 +435,7 @@
       "area": "typescript/narrowing",
       "syntax": "ts",
       "status": "supported",
-      "code": "function len(s: string | null): number { if (typeof s === 'null') return 0; return s.length; } assertEqual(len(null), 0); assertEqual(len('abc'), 3);"
+      "code": "function len(s: string | null): number { if (s === null) return 0; return s.length; } assertEqual(len(null), 0); assertEqual(len('abc'), 3);"
     },
     {
       "id": "ts/runtime-enum-reverse-mapping",
@@ -505,16 +505,16 @@
     {
       "id": "es/contextual-keywords-as-identifiers",
       "area": "language/identifiers",
-      "status": "intentional_divergence",
-      "note": "Contextual keywords (async, static, from, as, of, extends, catch, finally, await, yield) are usable as ordinary identifiers outside their syntactic positions.",
+      "status": "supported",
+      "note": "Contextual identifiers allowed in standard TS modules (async, from, as, of) work as ordinary identifiers; strict-mode reserved keywords (extends, catch, finally, static, yield, implements, interface, package, private, protected, public) remain forbidden as ordinary variable/parameter names.",
       "code": "const from = 1; const as = 2; const of = 3; const async = 4; assertEqual(from + as + of + async, 10);"
     },
     {
-      "id": "div/typeof-null",
+      "id": "es/typeof-null",
       "area": "language/expressions/typeof",
-      "status": "intentional_divergence",
-      "note": "Coldmoon fixes typeof null to return 'null' instead of 'object'.",
-      "code": "assertEqual(typeof null, 'null');"
+      "status": "supported",
+      "note": "Matches standard ECMAScript/TypeScript: typeof null === 'object'.",
+      "code": "assertEqual(typeof null, 'object');"
     },
     {
       "id": "div/immutable-globals",

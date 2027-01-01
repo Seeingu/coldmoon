@@ -485,9 +485,34 @@ func IsIntegralNumber(value Value) bool {
 	return true
 }
 
+// valueTypeKind identifies the ECMAScript language type (distinguishing Null
+// from Object even though `typeof null === "object"`).
+func valueTypeKind(v Value) uint8 {
+	switch v.(type) {
+	case *undefinedValue:
+		return 1
+	case *nullValue:
+		return 2
+	case *BooleanValue:
+		return 3
+	case *NumberValue:
+		return 4
+	case *StringValue:
+		return 5
+	case *SymbolValue:
+		return 6
+	case *BigIntValue:
+		return 7
+	case *ObjectValue:
+		return 8
+	default:
+		panic("unreachable")
+	}
+}
+
 // 7.2.10
 func SameValue(x Value, y Value) bool {
-	if x.TypeString() != y.TypeString() {
+	if valueTypeKind(x) != valueTypeKind(y) {
 		return false
 	}
 	// NumberOrBigInt reports both Number and BigInt; only the Number branch
@@ -505,7 +530,7 @@ func SameValue(x Value, y Value) bool {
 
 // 7.2.11
 func SameValueZero(x Value, y Value) bool {
-	if x.TypeString() != y.TypeString() {
+	if valueTypeKind(x) != valueTypeKind(y) {
 		return false
 	}
 	// SameValueZero shares SameValue's NumberOrBigInt shape; see SameValue for
@@ -522,7 +547,7 @@ func SameValueZero(x Value, y Value) bool {
 
 // 7.2.12
 func SameValueNonNumber(x Value, y Value) bool {
-	Assert(x.TypeString() == y.TypeString())
+	Assert(valueTypeKind(x) == valueTypeKind(y))
 	switch x.(type) {
 	case *undefinedValue, *nullValue:
 		return true
@@ -717,6 +742,26 @@ func GetMethod(agent *Agent, value Value, key PropertyKey) ObjectType {
 
 // 7.3.18
 func CreateArrayFromList(agent *Agent, elements []Value) ObjectType {
+	if len(elements) > 0 {
+		allNum := true
+		for _, el := range elements {
+			if _, ok := el.(*NumberValue); !ok {
+				allNum = false
+				break
+			}
+		}
+		if allNum {
+			array := ArrayCreate(agent, 0, nil)
+			if array.isPacked {
+				packed := make([]float64, len(elements))
+				for i, el := range elements {
+					packed[i] = float64(el.(*NumberValue).Data)
+				}
+				array.packed = packed
+				return array
+			}
+		}
+	}
 	array := ArrayCreate(agent, JSInt(len(elements)), nil)
 
 	for i, element := range elements {

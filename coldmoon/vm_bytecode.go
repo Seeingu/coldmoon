@@ -92,6 +92,11 @@ const (
 	// Iteration
 	OpForOfInit
 	OpForOfNext
+	OpForOfClose
+
+	// Top-level script/module AST bridge (never emitted inside functions with
+	// uncaptured VM locals).
+	OpEvalNode
 )
 
 func (op OpCode) String() string {
@@ -228,6 +233,10 @@ func (op OpCode) String() string {
 		return "FOR_OF_INIT"
 	case OpForOfNext:
 		return "FOR_OF_NEXT"
+	case OpForOfClose:
+		return "FOR_OF_CLOSE"
+	case OpEvalNode:
+		return "EVAL_NODE"
 	default:
 		return fmt.Sprintf("OP(%d)", op)
 	}
@@ -242,10 +251,12 @@ type Instruction struct {
 
 // TryHandler describes one protected PC range in a BytecodeFunc.
 type TryHandler struct {
-	StartPC    int
-	EndPC      int
-	TargetPC   int // CatchPC (or FinallyPC if no catch)
-	StackDepth int
+	StartPC     int
+	EndPC       int
+	TargetPC    int // CatchPC (or FinallyPC if no catch)
+	StackDepth  int
+	IsIterClose bool
+	IterSlot    int
 }
 
 // UpvalueDesc tells OpClosure how to capture one outer binding.
@@ -277,12 +288,46 @@ func (fb TypeFeedback) merge(observed TypeFeedback) TypeFeedback {
 	return FBAny
 }
 
-// PropIC stores a tiny monomorphic cache for ordinary own-data property access.
+// PropICEntry caches one (shapeID -> slotIdx) mapping for fast shape-based
+// own data property access.
+type PropICEntry struct {
+	shapeID uint32
+	slotIdx int
+}
+
+// PropIC stores a polymorphic inline cache (up to 4 shapes) for ordinary own
+// data property access.
 type PropIC struct {
-	proto *Object
-	key   StringPropertyKey
-	desc  *PropertyDescriptor
-	valid bool
+	entries [4]PropICEntry
+	count   uint8
+}
+
+func (ic *PropIC) lookup(shapeID uint32) (int, bool) {
+	if ic == nil || shapeID == 0 {
+		return 0, false
+	}
+	for i := uint8(0); i < ic.count; i++ {
+		if ic.entries[i].shapeID == shapeID {
+			return ic.entries[i].slotIdx, true
+		}
+	}
+	return 0, false
+}
+
+func (ic *PropIC) record(shapeID uint32, slotIdx int) {
+	if ic == nil || shapeID == 0 {
+		return
+	}
+	for i := uint8(0); i < ic.count; i++ {
+		if ic.entries[i].shapeID == shapeID {
+			ic.entries[i].slotIdx = slotIdx
+			return
+		}
+	}
+	if ic.count < uint8(len(ic.entries)) {
+		ic.entries[ic.count] = PropICEntry{shapeID: shapeID, slotIdx: slotIdx}
+		ic.count++
+	}
 }
 
 // BindingIC caches a resolved outer/free *Binding lookup.
@@ -312,6 +357,7 @@ type BytecodeFunc struct {
 	Names             []string
 	Children          []*BytecodeFunc
 	ChildAST          []childFuncAST
+	EvalNodes         []ASTNode
 	Code              []Instruction
 	TryTable          []TryHandler
 
@@ -320,6 +366,13 @@ type BytecodeFunc struct {
 	ParamFeedback []TypeFeedback
 	PropICs       []PropIC
 	BindingICs    []BindingIC
+
+	// Type-directed static type hints (from tsTypeInfo when compiled from SyntaxTS).
+	StaticTyped      bool
+	HasLoopOrCall    bool
+	ParamStaticTypes []IRType
+	LocalStaticTypes []IRType
+	ReturnStaticType IRType
 
 	// Tier-2 JIT state.
 	CallCount   int

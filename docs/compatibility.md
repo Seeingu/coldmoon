@@ -9,7 +9,7 @@ Coldmoon tracks compatibility across four independent, reproducible layers rathe
 | `supported` / `pass` | Runs directly in Coldmoon's modernized strict profile and matches expected output (and live Node output when `COLDMOON_COMPARE_NODE=1`). |
 | `pass_migrated` | Runs cleanly in Coldmoon after `coldmoon migrate --strict` and matches unmigrated live Node stdout when `COLDMOON_COMPARE_NODE=1`. |
 | `skipped` | Standard ES feature not yet implemented in Coldmoon (or known gap) recorded honestly with a reason so CI surfaces progress without masking real regressions. |
-| `intentional_divergence` | Deliberately differs from legacy ECMAScript (for example `typeof null === "null"`, immutable globals, strict-only execution, contextual keywords, `{ __proto__ }` non-mutation). |
+| `intentional_divergence` | Deliberately differs from legacy ECMAScript (for example immutable globals, strict-only execution, strict equality only, `{ __proto__ }` non-mutation). Valid Coldmoon programs remain a strict subset of standard TS (`typeof null === "object"`). |
 | `unsupported` | Explicitly outside Coldmoon scope (removed legacy JS syntax, excluded TS forms, CommonJS `require()`, Node native addons `.node`/N-API); must fail cleanly with a typed `*coldmoon.Diagnostic` rather than panicking. |
 
 ## Verification Layers
@@ -55,7 +55,7 @@ Offline manifest categorizing 108 representative cases across:
 
 - `supported` (78): lexical TDZ/const/block functions/`for (let)`, destructuring/spread/rest, arrow/default/rest/`Function.length`/bind/closures, classes/`extends`/`static`/static blocks/getters/`#private`, `?.`/`??`/logical assignment/`**`/labels/`switch`/`try`/`finally`/tagged templates, iterators/generators/`yield*`/async generators/`for await...of`, `Promise` combinators/`withResolvers`/`AggregateError`/microtask order, `Map`/`Set`/`WeakMap`/`WeakSet`/`WeakRef`/`Symbol`, `Object`, `Proxy`/`Reflect`, `Array` (including `toSorted`), `String` (including `at`, `matchAll`), `Number`/`Math` (including `hypot`)/`BigInt`, `ArrayBuffer`/`SharedArrayBuffer`/`DataView` (big & little endian, signed & float)/`TypedArray` (including `set`, `subarray`), `JSON`, `RegExp` (including `i`/`m`/`s`/`u`/`y`/`d`/named groups/lookbehind/`indices`), `Date`, `Error`, `encodeURIComponent`, and native TypeScript features.
 - `skipped` (4): deferred/architectural ES features recorded honestly (`Intl.DateTimeFormat`, `Intl.NumberFormat`, `FinalizationRegistry`, and UTF-16 string surrogate-pair indexing since Coldmoon stores strings as UTF-8 bytes).
-- `intentional_divergence` (6): contextual keywords as identifiers, `typeof null === "null"`, immutable globals, strict-only default, strict equality only, and object literal `__proto__` non-mutation.
+- `intentional_divergence` (4): immutable globals, strict-only default, strict equality only, and object literal `__proto__` non-mutation. Valid Coldmoon programs match standard TS (`typeof null === "object"`, strict-mode reserved words rejected as ordinary identifiers).
 - `unsupported` (20): removed legacy JS syntax/globals (including legacy octal/leading-zero decimal literals), Annex B `__defineGetter__`, CommonJS `require`, excluded TS forms.
 
 When `COLDMOON_COMPARE_NODE=1` is set, every `supported` JS case is also executed directly in Node.js.

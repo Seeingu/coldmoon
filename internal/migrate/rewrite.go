@@ -750,14 +750,7 @@ func (r *rewriter) emitUnary(ex *UnaryExpr) {
 		}
 		r.cursor = ex.end
 	case "typeof":
-		if r.opts.TypeofNull == TypeofNullCompat && !ex.skipCompat {
-			r.stats.TypeofCompat++
-			r.copyTo(ex.start)
-			argStr := r.emitExprStr(ex.argument)
-			fmt.Fprintf(&r.out, "%s(typeof %s)", r.helperName(helperTypeof), argStr)
-			r.cursor = ex.end
-			return
-		}
+		// Coldmoon natively matches standard ECMAScript `typeof null === "object"`.
 		r.emitExpr(ex.argument)
 	default:
 		r.emitExpr(ex.argument)
@@ -801,7 +794,7 @@ func (r *rewriter) emitBinary(ex *BinaryExpr) {
 			return
 		}
 		// Specialization 2: typeof x == 'tag' / 'tag' == typeof x
-		if u, tag, isSafe, ok := matchTypeofComparison(ex.left, ex.right); ok {
+		if u, tag, _, ok := matchTypeofComparison(ex.left, ex.right); ok {
 			r.stats.LooseEqualitySpecialized++
 			r.copyTo(ex.start)
 			argStr := r.emitExprStr(u.argument)
@@ -809,12 +802,7 @@ func (r *rewriter) emitBinary(ex *BinaryExpr) {
 			if neg {
 				op = "!=="
 			}
-			if r.opts.TypeofNull == TypeofNullCompat && !isSafe {
-				r.stats.TypeofCompat++
-				fmt.Fprintf(&r.out, "%s(typeof %s) %s %s", r.helperName(helperTypeof), argStr, op, tag)
-			} else {
-				fmt.Fprintf(&r.out, "typeof %s %s %s", argStr, op, tag)
-			}
+			fmt.Fprintf(&r.out, "typeof %s %s %s", argStr, op, tag)
 			r.cursor = ex.end
 			return
 		}

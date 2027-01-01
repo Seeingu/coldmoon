@@ -44,6 +44,7 @@ type ECMAScriptFunction struct {
 	vmBytecode       *BytecodeFunc
 	vmCompileChecked bool
 	vmUpvalues       []*Binding
+	vmThisArg        Value
 }
 
 var (

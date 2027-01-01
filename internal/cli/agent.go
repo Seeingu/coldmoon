@@ -522,7 +522,7 @@ func buildDescribeDocument(version string) describeDocument {
 				Description: "Discover and execute *_test.{ts,mts,js,mjs} and *.test.{ts,mts,js,mjs} files using std:testing in isolated Realms.",
 				Options: []describeOption{
 					{Long: "--filter", Arg: "<pattern>", Description: "Run only tests matching a substring or /regex/flags pattern."},
-					{Long: "--engine", Arg: "<mode>", Values: []string{"ast", "vm", "jit"}, Description: "Select execution tier for test files."},
+					{Long: "--engine", Arg: "<mode>", Values: []string{"ast", "vm", "jit"}, Description: "Select execution tier for test files: jit (default), vm, or ast (spec oracle)."},
 					{Long: "--json", Description: "Emit structured JSON output (mode: \"test\") to stdout."},
 					{Short: "-h", Long: "--help", Description: "Show test subcommand usage."},
 					{Long: "--", Description: "End option parsing; remaining tokens are paths."},
@@ -559,7 +559,7 @@ func buildDescribeDocument(version string) describeDocument {
 					{Long: "--no-verify", Description: "Skip post-migration Coldmoon syntax verification."},
 					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Verify migrated output as script or module."},
 					{Long: "--loose-equality", Arg: "<mode>", Values: []string{"helper", "strict"}, Description: "Lower == and != via an ECMAScript helper (default) or directly to === / !==."},
-					{Long: "--typeof-null", Arg: "<mode>", Values: []string{"compat", "native"}, Description: "Preserve JS typeof null === \"object\" (default) or adopt Coldmoon native typeof null === \"null\"."},
+					{Long: "--typeof-null", Arg: "<mode>", Values: []string{"compat", "native"}, Description: "Accepted for compatibility (Coldmoon now natively matches standard JS typeof null === \"object\")."},
 					{Long: "--json", Description: "Emit structured JSON output (mode: \"migrate\") to stdout."},
 					{Short: "-h", Long: "--help", Description: "Show migrate subcommand usage."},
 				},
@@ -605,7 +605,7 @@ func buildDescribeDocument(version string) describeDocument {
 				Long:        "--engine",
 				Arg:         "<mode>",
 				Values:      []string{"ast", "vm", "jit"},
-				Description: "Select execution tier: ast (default), vm (experimental bytecode VM), or jit (experimental Tier-2 IR/JIT).",
+				Description: "Select execution tier: jit (default, Tier-2 IR/JIT with native ARM64 or portable fallback), vm (Tier-1 bytecode VM), or ast (spec oracle).",
 			},
 			{
 				Long:        "--dump-bytecode",
@@ -649,12 +649,12 @@ func buildDescribeDocument(version string) describeDocument {
 			{Code: 2, Meaning: "invalid CLI arguments or incompatible option combination"},
 		},
 		Language: describeLanguage{
-			JSProfile:        "modernized strict ECMAScript subset (no sloppy mode, no new JS syntax)",
-			TSProfile:        "zero-config strict TypeScript (no tsconfig.json, verbatimModuleSyntax always on)",
+			JSProfile:        "experimental minimal-keyword strict TS/JS subset (valid Coldmoon programs are valid standard TS)",
+			TSProfile:        "zero-config strict TypeScript subset (no tsconfig.json, verbatimModuleSyntax always on, no custom language features)",
 			AutoTSExtensions: []string{".ts", ".mts"},
 			ReservedKeywords: coldmoon.ReservedKeywords(),
 			ContextualKeywords: []string{
-				"async", "static", "from", "as", "of", "extends", "catch", "finally", "await", "yield",
+				"async", "from", "as", "of",
 			},
 			RemovedFeatures: []string{
 				"var", "with", "void", "debugger", "do", "delete", "in", "for...in",
@@ -664,7 +664,8 @@ func buildDescribeDocument(version string) describeDocument {
 				"object literal __proto__ mutation",
 			},
 			Divergences: []string{
-				"typeof null === \"null\"",
+				"strict subset of standard TypeScript: valid Coldmoon programs run identically under standard TS/Node (typeof null === \"object\")",
+				"standard strict-mode reserved words (extends, catch, finally, static, yield, implements, interface, package, private, protected, public) remain forbidden as ordinary identifiers",
 				"global undefined, NaN, and Infinity are non-writable and non-configurable",
 				"strict equality only (=== and !==); == and != are parse errors",
 				"relative imports in files resolve from the file directory; inline/stdin modules resolve from cwd",

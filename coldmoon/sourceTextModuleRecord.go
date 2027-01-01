@@ -1205,6 +1205,14 @@ func (s *SourceTextModule) ExecuteModule(capability *PromiseCapability) (co Comp
 		Assert(capability == nil)
 		scope := agent.enterExecutionContext(moduleContext)
 		defer scope.Leave()
+		if agent.engineConfig.Mode != EngineAST {
+			if result, handled := executeModuleAccelerated(agent, s); handled {
+				if result.IsAbrupt() {
+					return result
+				}
+				return UndefinedValue.ToCompletion()
+			}
+		}
 		result := RunNode(agent, s.ECMAScriptCode)
 		if result.IsAbrupt() {
 			return result

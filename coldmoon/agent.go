@@ -33,11 +33,15 @@ type Agent struct {
 	CanBlock bool
 
 	// Experimental Tier-1 bytecode VM & Tier-2 IR/JIT state.
-	engineConfig EngineConfig
-	engineStats  EngineStats
-	jitPipeline  *IRPipeline
-	jitBackend   JITBackend
-	vmCallDepth  int
+	engineConfig   EngineConfig
+	engineStats    EngineStats
+	jitPipeline    *IRPipeline
+	jitBackend     JITBackend
+	vmCallDepth    int
+	jitF64Stack    []float64
+	jitF64Base     int
+	jitNativeStack []uint64
+	Shapes         *ShapeTable
 }
 
 // IncrementModuleAsyncEvaluationCount implements the agent-scoped counter
@@ -71,6 +75,8 @@ func NewAgentWithClock(clock Clock) *Agent {
 		ExecutionContextMap:       make(map[uint64]*ExecutionContext),
 		asyncContinuationContexts: make(map[*ExecutionContext]struct{}),
 		GlobalSymbolRegistry:      make(map[string]*SymbolValue),
+		engineConfig:              EngineConfig{Mode: EngineJIT},
+		Shapes:                    NewShapeTable(),
 	}
 	a.executionContextReady = sync.NewCond(&a.executionContextMu)
 	a.Scheduler = NewScheduler(a, clock)
