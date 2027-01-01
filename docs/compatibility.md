@@ -74,8 +74,6 @@ When `COLDMOON_COMPARE_NODE=1` is set, every `supported` JS case is also execute
 # Default offline regression suite (runs in `make test`)
 go test ./tests -run 'TestCompat' -v
 
-# Compare migration fixtures, reference & real-world ESM libraries, and supported manifest cases live against local `node`
-COLDMOON_COMPARE_NODE=1 go test ./tests -run 'TestCompat' -v
+# Compare migration fixtures, reference & real-world ESM libraries, supported manifest cases, and subset oracle live against local `node`
+COLDMOON_COMPARE_NODE=1 go test ./tests -run 'TestCompat|TestSubsetOracle' -v
 ```
-
-Weekly CI runs live Node.js parity via the `compat-node-parity` job in `.github/workflows/routines.yml`.

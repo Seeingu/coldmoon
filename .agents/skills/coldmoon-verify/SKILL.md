@@ -8,7 +8,7 @@ description: >-
 
 # Coldmoon Verification Gate
 
-Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`) enforce the full verification gate. Run it locally before pushing or closing a task.
+`.githooks/pre-push` (on pushes to `main`) enforces the full verification gate locally, while GitHub Actions (`.github/workflows/build.yml`) runs only the basic build and CLI smoke check (`make cli-smoke`). Run the full gate locally before pushing or closing a task.
 
 ## Steps
 

@@ -306,13 +306,13 @@ merely to satisfy the interface through nil method promotion.
 
 Each deep module has focused contract tests and participates in the ordinary
 package regression, race, and architectural guard checks (`tests/arch_test.go`,
-`make test`, `make race`, and `make cli-smoke`). Both GitHub Actions
-(`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`)
-enforce `make verify` (`make fmt-check`, `make vet`, `make race`, and
-`make cli-smoke`), while `make test` provides fast local iteration without
-`-race`. Scheduled read-only maintenance checks (fuzzing, benchmarks, Node.js
-parity including `TestSubsetOracle`, and advisory deadcode analysis) live in
-`.github/workflows/routines.yml`.
+`make test`, `make race`, and `make cli-smoke`). `.githooks/pre-push` (on pushes
+to `main`) enforces `make verify` (`make fmt-check`, `make vet`, `make race`,
+and `make cli-smoke`) locally, while `make test` provides fast local iteration
+without `-race`. GitHub Actions (`.github/workflows/build.yml`) is kept minimal
+and runs only the basic build and CLI smoke check (`make cli-smoke`). Heavy
+maintenance checks (fuzzing via `make fuzz-smoke`, benchmarks via `make bench`,
+and Node.js parity via `COLDMOON_COMPARE_NODE=1`) are run locally on demand.
 
 Each module should expose a small interface, keep implementation details local,
 and add an adapter seam only when at least two real implementations exist.

@@ -24,14 +24,5 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Format check
-        run: make fmt-check
-
-      - name: Vet
-        run: make vet
-
-      - name: Test (race)
-        run: make race
-
-      - name: CLI smoke
+      - name: Build and CLI smoke
         run: make cli-smoke

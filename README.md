@@ -246,7 +246,7 @@ Run the full verification gate locally with:
 make verify
 ```
 
-That runs `make vet`, `make race`, and `make cli-smoke`. For quick local iteration without the race detector, run `make test`.
+That runs `make fmt-check`, `make vet`, `make race`, and `make cli-smoke`. For quick local iteration without the race detector, run `make test`.
 
 For parser/checker/VM-JIT/std parser/migrate changes, you can also run:
 
@@ -255,7 +255,7 @@ make fuzz-smoke
 make bench
 ```
 
-Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`) enforce `make verify` (`make vet`, `make race`, and `make cli-smoke`). Weekly read-only fuzzing, benchmark, and deadcode routines run in `.github/workflows/routines.yml`. Enable the local hook with:
+GitHub Actions (`.github/workflows/build.yml`) runs the basic build and CLI smoke check (`make cli-smoke`). `.githooks/pre-push` (on pushes to `main`) enforces the full `make verify` gate locally (`make fmt-check`, `make vet`, `make race`, and `make cli-smoke`). Enable the local hook with:
 
 ```bash
 git config core.hooksPath .githooks

@@ -47,7 +47,7 @@ Do not commit `/bin/` or scratch files (`a.js`, `b.js`).
 
 ## Verification Gate
 
-Before finishing changes (mirrors `.githooks/pre-push` and `.github/workflows/build.yml`; runs `make fmt-check`, `make vet`, `make race`, and `make cli-smoke`):
+Before finishing changes (mirrors `.githooks/pre-push`; runs `make fmt-check`, `make vet`, `make race`, and `make cli-smoke`; GitHub Actions `.github/workflows/build.yml` runs only `make cli-smoke`):
 
 ```bash
 make verify
