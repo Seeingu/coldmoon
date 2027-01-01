@@ -112,7 +112,6 @@ func TestCompatMigrationFixtures(t *testing.T) {
 			res, err := migrate.Migrate(string(raw), migrate.Options{
 				SourceName:    srcPath,
 				LooseEquality: migrate.LooseEqualityHelper,
-				TypeofNull:    migrate.TypeofNullCompat,
 				Module:        false,
 			})
 			if err != nil {

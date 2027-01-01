@@ -77,7 +77,7 @@ func TestMigrateFileOutputWriteAndStdin(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	code = Run(Invocation{
-		Argv:   []string{"/tmp/coldmoon", "migrate", "--loose-equality", "strict", "--typeof-null", "native", "-o", outFile, srcFile},
+		Argv:   []string{"/tmp/coldmoon", "migrate", "--loose-equality", "strict", "-o", outFile, srcFile},
 		Cwd:    dir,
 		Stdout: &stdout,
 		Stderr: &stderr,

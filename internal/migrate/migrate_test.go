@@ -120,7 +120,6 @@ console.log(
 `
 	_, compatOut := migrateAndRun(t, src, Options{
 		LooseEquality: LooseEqualityHelper,
-		TypeofNull:    TypeofNullCompat,
 	})
 	wantCompat := "true true true true true true true 1 object true true\n"
 	if compatOut != wantCompat {
@@ -129,7 +128,6 @@ console.log(
 
 	_, strictOut := migrateAndRun(t, src, Options{
 		LooseEquality: LooseEqualityStrict,
-		TypeofNull:    TypeofNullNative,
 	})
 	wantStrict := "false true true false false false true 1 object true true\n"
 	if strictOut != wantStrict {

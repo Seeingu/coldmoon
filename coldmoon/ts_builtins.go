@@ -69,8 +69,6 @@ func (e *tsTypeEnv) overrideValueType(name string, narrowed tsType) {
 	e.values[name] = &tsValueBinding{Type: narrowed}
 }
 
-// MARK: - Built-in Container & Utility Type Constructors
-
 func makePromiseType(inner tsType) *tsObject {
 	if inner == nil {
 		inner = tsAny
@@ -413,8 +411,6 @@ func makeTypedArrayType(name string, elemT tsType) *tsObject {
 	})})
 	return obj
 }
-
-// MARK: - Built-in Prototype Property Lookups
 
 func lookupBuiltinProperty(t tsType, prop string) *tsProp {
 	t = unwrapLazy(t)
@@ -859,8 +855,6 @@ func lookupArrayProperty(elemT tsType, readonly bool, prop string) *tsProp {
 	}
 	return nil
 }
-
-// MARK: - Global Builtin Environment Construction
 
 func newTSBuiltinEnv() *tsTypeEnv {
 	env := newTSTypeEnv(nil)
@@ -1548,8 +1542,6 @@ func newTSBuiltinEnv() *tsTypeEnv {
 
 	return env
 }
-
-// MARK: - Built-in Utility Types (Partial, Required, Readonly, Pick, Omit, Record, Exclude, Extract, NonNullable, ReturnType, Parameters, InstanceType, Awaited, String Intrinsics)
 
 func registerTSUtilityTypes(env *tsTypeEnv) {
 	env.defineType("Partial", &tsGenericType{

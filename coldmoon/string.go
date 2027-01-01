@@ -4,12 +4,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 	"golang.org/x/text/unicode/norm"
 )
-
-// MARK: - String Object
 
 type StringObject struct {
 	*Object
@@ -134,8 +130,6 @@ func NewStringObject(agent *Agent, s string, prototype ObjectType) *StringObject
 
 // 10.4.3.4
 var StringCreate = NewStringObject
-
-// MARK: - StringConstructor
 
 func NewStringConstructor(realm *Realm) ObjectType {
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -277,10 +271,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.charAt called on null or undefined")
 		}
-		positionValue := pkg.SliceSafeGet(argumentsList, 0)
-		if positionValue == nil {
-			positionValue = UndefinedValue
-		}
+		positionValue := argumentAt(argumentsList, 0)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -301,10 +292,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.charCodeAt called on null or undefined")
 		}
-		positionValue := pkg.SliceSafeGet(argumentsList, 0)
-		if positionValue == nil {
-			positionValue = UndefinedValue
-		}
+		positionValue := argumentAt(argumentsList, 0)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -366,14 +354,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.slice called on null or undefined")
 		}
-		start := pkg.SliceSafeGet(argumentsList, 0)
-		end := pkg.SliceSafeGet(argumentsList, 1)
-		if start == nil {
-			start = UndefinedValue
-		}
-		if end == nil {
-			end = UndefinedValue
-		}
+		start := argumentAt(argumentsList, 0)
+		end := argumentAt(argumentsList, 1)
 		stringValue, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -421,10 +403,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.repeat called on null or undefined")
 		}
-		count := pkg.SliceSafeGet(argumentsList, 0)
-		if count == nil {
-			count = UndefinedValue
-		}
+		count := argumentAt(argumentsList, 0)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -460,14 +439,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 	}
 	var split BehaviorFn = func(this Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		separator := pkg.SliceSafeGet(argumentsList, 0)
-		limit := pkg.SliceSafeGet(argumentsList, 1)
-		if separator == nil {
-			separator = UndefinedValue
-		}
-		if limit == nil {
-			limit = UndefinedValue
-		}
+		separator := argumentAt(argumentsList, 0)
+		limit := argumentAt(argumentsList, 1)
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.split called on null or undefined")
 		}
@@ -540,14 +513,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 	}
 	replaceString := func(this Value, argumentsList []Value, replaceAll bool) CompletionConvertable[Value] {
 		var co CompletionValue
-		searchValue := pkg.SliceSafeGet(argumentsList, 0)
-		replaceValue := pkg.SliceSafeGet(argumentsList, 1)
-		if searchValue == nil {
-			searchValue = UndefinedValue
-		}
-		if replaceValue == nil {
-			replaceValue = UndefinedValue
-		}
+		searchValue := argumentAt(argumentsList, 0)
+		replaceValue := argumentAt(argumentsList, 1)
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String replacement called on null or undefined")
 		}
@@ -655,10 +622,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if isAbrupt {
 			return rt
 		}
-		targetLengthValue := pkg.SliceSafeGet(argumentsList, 0)
-		if targetLengthValue == nil {
-			targetLengthValue = UndefinedValue
-		}
+		targetLengthValue := argumentAt(argumentsList, 0)
 		targetLength, isAbrupt, rt := ReturnIfAbrupt(ToLength(agent, targetLengthValue), co)
 		if isAbrupt {
 			return rt
@@ -666,9 +630,9 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if targetLength <= JSInt(len(source.Data)) {
 			return source
 		}
-		fillValue := pkg.SliceSafeGet(argumentsList, 1)
+		fillValue := argumentAt(argumentsList, 1)
 		fillString := " "
-		if fillValue != nil && fillValue != UndefinedValue {
+		if fillValue != UndefinedValue {
 			fill, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, fillValue), co)
 			if isAbrupt {
 				return rt
@@ -700,10 +664,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if isAbrupt {
 			return rt
 		}
-		that := pkg.SliceSafeGet(argumentsList, 0)
-		if that == nil {
-			that = UndefinedValue
-		}
+		that := argumentAt(argumentsList, 0)
 		other, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, that), co)
 		if isAbrupt {
 			return rt
@@ -719,9 +680,9 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if isAbrupt {
 			return rt
 		}
-		formValue := pkg.SliceSafeGet(argumentsList, 0)
+		formValue := argumentAt(argumentsList, 0)
 		form := "NFC"
-		if formValue != nil && formValue != UndefinedValue {
+		if formValue != UndefinedValue {
 			converted, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, formValue), co)
 			if isAbrupt {
 				return rt
@@ -760,10 +721,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.match called on null or undefined")
 		}
-		regexp := pkg.SliceSafeGet(argumentsList, 0)
-		if regexp == nil {
-			regexp = UndefinedValue
-		}
+		regexp := argumentAt(argumentsList, 0)
 		if !IsUndefinedOrNull(regexp) {
 			matcher := GetMethod(agent, regexp, NewSymbolPropertyKey(WellKnownSymbols[WellKnownSymbolsMatch]))
 			if matcher != nil {
@@ -811,14 +769,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.indexOf called on null or undefined")
 		}
-		searchString := pkg.SliceSafeGet(argumentsList, 0)
-		positionValue := pkg.SliceSafeGet(argumentsList, 1)
-		if searchString == nil {
-			searchString = UndefinedValue
-		}
-		if positionValue == nil {
-			positionValue = UndefinedValue
-		}
+		searchString := argumentAt(argumentsList, 0)
+		positionValue := argumentAt(argumentsList, 1)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -833,7 +785,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		}
 		pos := int(position)
 		length := len(s.Data)
-		start := lo.Clamp(pos, 0, length)
+		start := clamp(pos, 0, length)
 		return NewNumberValue(JSNumber(StringIndexOf(s.Data, searchStr.Data, start)))
 	}
 	lastIndexOf := func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -841,11 +793,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.lastIndexOf called on null or undefined")
 		}
-		searchString := pkg.SliceSafeGet(argumentsList, 0)
-		positionValue := pkg.SliceSafeGet(argumentsList, 1)
-		if searchString == nil {
-			searchString = UndefinedValue
-		}
+		searchString := argumentAt(argumentsList, 0)
+		positionValue := argumentAt(argumentsList, 1)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, thisArgument), co)
 		if isAbrupt {
 			return rt
@@ -855,13 +804,13 @@ func NewStringPrototype(realm *Realm) *StringObject {
 			return rt
 		}
 		position := JSInt(len(s.Data))
-		if positionValue != nil && positionValue != UndefinedValue {
+		if positionValue != UndefinedValue {
 			position, isAbrupt, rt = ReturnIfAbrupt(ToIntegerOrInfinity(agent, positionValue), co)
 			if isAbrupt {
 				return rt
 			}
 		}
-		start := lo.Clamp(int(position), 0, len(s.Data))
+		start := clamp(int(position), 0, len(s.Data))
 		if len(searchStr.Data) == 0 {
 			return NewNumberValue(JSNumber(start))
 		}
@@ -873,11 +822,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.startsWith called on null or undefined")
 		}
-		searchString := pkg.SliceSafeGet(argumentsList, 0)
-		position := pkg.SliceSafeGet(argumentsList, 1)
-		if searchString == nil {
-			searchString = UndefinedValue
-		}
+		searchString := argumentAt(argumentsList, 0)
+		position := argumentAt(argumentsList, 1)
 		isRegExp := IsRegExp(searchString)
 		if isRegExp {
 			return co.ThrowTypeError(agent, "startsWith search string cannot be a RegExp")
@@ -892,7 +838,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		}
 		length := len(s.Data)
 		var pos int
-		if position == nil {
+		if position == UndefinedValue {
 			pos = 0
 		} else {
 			n, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, position), co)
@@ -902,7 +848,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 			pos = int(n)
 		}
 
-		start := lo.Clamp(pos, 0, length)
+		start := clamp(pos, 0, length)
 		searchLength := len(searchStr.Data)
 
 		if searchLength == 0 {
@@ -926,11 +872,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(thisArgument) {
 			return co.ThrowTypeError(agent, "String.prototype.endsWith called on null or undefined")
 		}
-		searchString := pkg.SliceSafeGet(argumentsList, 0)
-		position := pkg.SliceSafeGet(argumentsList, 1)
-		if searchString == nil {
-			searchString = UndefinedValue
-		}
+		searchString := argumentAt(argumentsList, 0)
+		position := argumentAt(argumentsList, 1)
 		isRegExp := IsRegExp(searchString)
 		if isRegExp {
 			return co.ThrowTypeError(agent, "endsWith search string cannot be a RegExp")
@@ -945,7 +888,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		}
 		length := len(s.Data)
 		var pos int
-		if position == nil {
+		if position == UndefinedValue {
 			pos = length
 		} else {
 			n, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, position), co)
@@ -955,7 +898,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 			pos = int(n)
 		}
 
-		end := lo.Clamp(pos, 0, length)
+		end := clamp(pos, 0, length)
 		searchLength := len(searchStr.Data)
 
 		if searchLength == 0 {
@@ -979,11 +922,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.includes called on null or undefined")
 		}
-		searchString := pkg.SliceSafeGet(argumentsList, 0)
-		position := pkg.SliceSafeGet(argumentsList, 1)
-		if searchString == nil {
-			searchString = UndefinedValue
-		}
+		searchString := argumentAt(argumentsList, 0)
+		position := argumentAt(argumentsList, 1)
 		isRegExp := IsRegExp(searchString)
 		if isRegExp {
 			return co.ThrowTypeError(agent, "includes search string cannot be a RegExp")
@@ -998,7 +938,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		}
 		length := len(s.Data)
 		var pos int
-		if position == nil {
+		if position == UndefinedValue {
 			pos = 0
 		} else {
 			n, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, position), co)
@@ -1008,7 +948,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 			pos = int(n)
 		}
 
-		start := lo.Clamp(pos, 0, length)
+		start := clamp(pos, 0, length)
 		searchLength := len(searchStr.Data)
 
 		if searchLength == 0 {
@@ -1031,10 +971,7 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.codePointAt called on null or undefined")
 		}
-		pos := pkg.SliceSafeGet(argumentsList, 0)
-		if pos == nil {
-			pos = UndefinedValue
-		}
+		pos := argumentAt(argumentsList, 0)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, this), co)
 		if isAbrupt {
 			return rt
@@ -1054,11 +991,8 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		if IsUndefinedOrNull(this) {
 			return co.ThrowTypeError(agent, "String.prototype.substring called on null or undefined")
 		}
-		startValue := pkg.SliceSafeGet(argumentsList, 0)
-		endValue := pkg.SliceSafeGet(argumentsList, 1)
-		if startValue == nil {
-			startValue = UndefinedValue
-		}
+		startValue := argumentAt(argumentsList, 0)
+		endValue := argumentAt(argumentsList, 1)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, this), co)
 		if isAbrupt {
 			return rt
@@ -1069,14 +1003,14 @@ func NewStringPrototype(realm *Realm) *StringObject {
 		}
 		length := JSInt(len(s.Data))
 		end := length
-		if endValue != nil && endValue != UndefinedValue {
+		if endValue != UndefinedValue {
 			end, isAbrupt, rt = ReturnIfAbrupt(ToIntegerOrInfinity(agent, endValue), co)
 			if isAbrupt {
 				return rt
 			}
 		}
-		finalStart := lo.Clamp(start, 0, length)
-		finalEnd := lo.Clamp(end, 0, length)
+		finalStart := clamp(start, 0, length)
+		finalEnd := clamp(end, 0, length)
 		from := finalStart.Min(finalEnd)
 		to := finalStart.Max(finalEnd)
 		return NewStringValue(s.Data[int(from):int(to)])

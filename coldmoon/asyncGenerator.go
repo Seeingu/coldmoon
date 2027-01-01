@@ -2,8 +2,6 @@ package coldmoon
 
 import (
 	"sync"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type AsyncGeneratorRequest struct {
@@ -32,7 +30,7 @@ type AsyncGeneratorObject struct {
 	// get from agent
 
 	// [[AsyncGeneratorQueue]]
-	AsyncGeneratorQueue pkg.Queue[AsyncGeneratorRequest]
+	AsyncGeneratorQueue queue[AsyncGeneratorRequest]
 	// [[GeneratorBrand]]
 	GeneratorBrand string
 	closure        func()

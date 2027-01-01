@@ -1,4 +1,4 @@
-.PHONY: build build-all vet test race fmt cli-smoke verify bench fuzz-smoke
+.PHONY: build build-all vet test race fmt fmt-check cli-smoke verify bench fuzz-smoke
 
 BINARY := bin/coldmoon$(shell go env GOEXE)
 FUZZTIME ?= 3s
@@ -21,6 +21,9 @@ race:
 fmt:
 	gofumpt -w -l .
 
+fmt-check:
+	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "unformatted Go files:"; echo "$$out"; exit 1; fi
+
 cli-smoke: build
 	$(BINARY) --version
 	$(BINARY) --describe >/dev/null
@@ -28,7 +31,7 @@ cli-smoke: build
 	$(BINARY) check --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
 	$(BINARY) nav symbols --json tests/testdata/compat/esm_libs/tiny-router >/dev/null
 
-verify: vet race cli-smoke
+verify: fmt-check vet race cli-smoke
 
 bench:
 	go test -bench=. -benchmem -run='^$$' ./coldmoon

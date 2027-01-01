@@ -1,10 +1,6 @@
 package tests
 
-import (
-	"testing"
-
-	. "github.com/Seeingu/coldmoon/coldmoon"
-)
+import "testing"
 
 func TestClassFunctionToStringUsesClassSourceText(t *testing.T) {
 	testSource(t, `
@@ -58,10 +54,10 @@ asyncGeneratorOuter().next().then(function (result) {
   asyncGeneratorValue = result.value;
 });
 `)
-	Evaluate(`
+	evalInRealm(t, realm, `
 assertEqual(asyncValue, 43, "async function declaration hoisted");
 assertEqual(asyncGeneratorValue, 44, "async generator declaration hoisted");
-`, realm)
+`)
 }
 
 func TestBlockDeclarationInstantiationCreatesLexicalScope(t *testing.T) {

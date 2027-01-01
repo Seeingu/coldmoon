@@ -2,8 +2,6 @@ package coldmoon
 
 import (
 	"math/big"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type BigIntValue struct {
@@ -118,8 +116,6 @@ func (b *BigIntValue) BitwiseOr(other *BigIntValue) *BigIntValue {
 	return NewBigIntValue(new(big.Int).Or(b.Data, other.Data))
 }
 
-// MARK: - BigInt Object
-
 type BigIntObject struct {
 	*Object
 	Data *BigIntValue
@@ -137,10 +133,7 @@ func NewBigIntObject(agent *Agent, v *BigIntValue, prototype ObjectType) *BigInt
 func NewBigIntConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := pkg.SliceSafeGet(argumentsList, 0)
-		if value == nil {
-			value = UndefinedValue
-		}
+		value := argumentAt(argumentsList, 0)
 
 		if newTarget != nil {
 			return agent.ThrowTypeError("BigInt is not a constructor.")
@@ -175,8 +168,8 @@ func NewBigIntConstructor(realm *Realm) ObjectType {
 
 	var asUintN BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		bitsValue := pkg.SliceSafeGet(arguments, 0)
-		bigintValue := pkg.SliceSafeGet(arguments, 1)
+		bitsValue := argumentAt(arguments, 0)
+		bigintValue := argumentAt(arguments, 1)
 		bits, isAbrupt, rt := ReturnIfAbrupt(ToIndex(agent, bitsValue), co)
 		if isAbrupt {
 			return rt
@@ -193,8 +186,8 @@ func NewBigIntConstructor(realm *Realm) ObjectType {
 	}
 	var asIntN BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		bitsValue := pkg.SliceSafeGet(arguments, 0)
-		bigintValue := pkg.SliceSafeGet(arguments, 1)
+		bitsValue := argumentAt(arguments, 0)
+		bigintValue := argumentAt(arguments, 1)
 		bits, isAbrupt, rt := ReturnIfAbrupt(ToIndex(agent, bitsValue), co)
 		if isAbrupt {
 			return rt
@@ -229,7 +222,7 @@ func NewBigIntPrototype(realm *Realm) ObjectType {
 	// 21.2.3.3
 	toString := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		radix := pkg.SliceSafeGet(arguments, 0)
+		radix := argumentAt(arguments, 0)
 
 		x, isAbrupt, rt := ReturnIfAbrupt(thisBigIntValue(agent, this), co)
 		if isAbrupt {
@@ -237,7 +230,7 @@ func NewBigIntPrototype(realm *Realm) ObjectType {
 		}
 
 		var radixMV JSInt
-		if radix == nil || radix == UndefinedValue {
+		if radix == UndefinedValue {
 			radixMV = 10
 		} else {
 			_radixMV, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, radix), co)

@@ -1,9 +1,5 @@
 package coldmoon
 
-import (
-	"github.com/Seeingu/coldmoon/pkg"
-)
-
 // ByteLength Enum
 type ByteLength struct {
 	Auto  bool
@@ -36,8 +32,8 @@ func NewDataViewConstructor(realm *Realm) ObjectType {
 	behavior := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
 		bufferValue := argumentAt(args, 0)
-		byteOffset := pkg.SliceSafeGet(args, 1)
-		byteLength := pkg.SliceSafeGet(args, 2)
+		byteOffset := argumentAt(args, 1)
+		byteLength := argumentAt(args, 2)
 		if newTarget == nil {
 			return co.ThrowTypeError(agent, "DataView constructor must be called with new")
 		}
@@ -61,7 +57,7 @@ func NewDataViewConstructor(realm *Realm) ObjectType {
 		// whole buffer (not only fixed-length buffers). The old code shadowed the
 		// ToIndex result with := and discarded it.
 		var viewByteLength *ByteLength
-		if byteLength == nil {
+		if byteLength == UndefinedValue {
 			if bufferIsFixedLength {
 				viewByteLength = &ByteLength{Auto: true}
 			} else {

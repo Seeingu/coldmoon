@@ -8,7 +8,7 @@ It brings together four pillars with zero external runtime dependencies beyond G
 
 1. **Minimal-Keyword Strict TS/JS Subset** — A 26-keyword strict-only dialect with standard `typeof null === "object"` and strict-mode reserved identifier guards, removing legacy ECMAScript baggage without inventing new syntax or diverging from standard TypeScript semantics.
 2. **Zero-Config Native TypeScript** — Direct `.ts`/`.mts` execution and always-strict built-in static type checking with no `tsconfig.json` and no external transpiler.
-3. **Type-Directed Zero-Warmup Tiered Engine** — Byte-oriented frontend, low-allocation bytecode VM, type-directed IR with object shapes, SROA, packed numeric arrays, and a zero-CGo pure-Go native ARM64/AMD64 JIT backend (with portable pure-Go fallback).
+3. **Type-Directed Zero-Warmup Tiered Engine** — Byte-oriented frontend, low-allocation bytecode VM, type-directed IR with object shapes, SROA, packed numeric arrays, and a zero-CGo pure-Go native ARM64 JIT backend (with portable pure-Go fallback).
 4. **Batteries-Included `std:*` Library & Agent-Friendly CLI** — 14 pure, sandbox-safe modules, 6 capability-gated host modules isolated per `std.Context`, built-in `coldmoon migrate`, and machine-readable `--describe` / `--json` / `--check` contracts.
 
 ## Core Design Principles

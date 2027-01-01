@@ -7,8 +7,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 // ASCII character class bitmask for O(1) byte-level lexing without slice scans.
@@ -109,7 +107,7 @@ type Tokenizer struct {
 	PreviousToken Token
 	CurrentToken  Token
 	NextToken     Token
-	cachedStates  pkg.Stack[*cachedState]
+	cachedStates  stack[*cachedState]
 	isTemplate    bool
 	sourceName    string
 	isASCII       bool
@@ -624,7 +622,6 @@ func (t *Tokenizer) comment(commentType string) string {
 	return ""
 }
 
-// MARK: - String
 func (t *Tokenizer) string() Token {
 	startRune, startByte := t.runeIdx, t.byteIdx
 	quote := t.src[t.byteIdx]
@@ -769,7 +766,6 @@ func (t *Tokenizer) parseUnicodeEscape() (rune, bool) {
 	return t.parseHexDigits(4)
 }
 
-// MARK: - Number
 func (t *Tokenizer) number() Token {
 	startRune, startByte := t.runeIdx, t.byteIdx
 	base := 10
@@ -904,8 +900,6 @@ func (t *Tokenizer) ensureNumericLiteralBoundary() {
 	}
 }
 
-// MARK: - Identifier, Keyword
-
 func (t *Tokenizer) identifierOrKeyword() Token {
 	startRune, startByte := t.runeIdx, t.byteIdx
 	if t.isASCII {
@@ -971,6 +965,19 @@ var keywordsMap = map[string]TokenType{
 	"for":        TFor,
 	"switch":     TSwitch,
 	"case":       TCase,
+}
+
+var keywordTokenTypes = func() map[TokenType]struct{} {
+	m := make(map[TokenType]struct{}, len(keywordsMap))
+	for _, tokenType := range keywordsMap {
+		m[tokenType] = struct{}{}
+	}
+	return m
+}()
+
+func isKeywordTokenType(t TokenType) bool {
+	_, ok := keywordTokenTypes[t]
+	return ok
 }
 
 // ReservedKeywords returns a sorted copy of Coldmoon's minimal reserved keyword

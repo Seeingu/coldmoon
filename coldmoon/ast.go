@@ -3,19 +3,15 @@ package coldmoon
 import (
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 )
 
 type ASTNode interface {
 	String() string
 	Evaluation(vm *VM) (co CompletionValue)
 }
-
-// MARK: - AnalyzeQuery
 
 type AnalyzeQuery int
 
@@ -25,13 +21,9 @@ const (
 	AnalyzeQueryIsStringLiteral
 )
 
-// MARK: - PrimaryExpression
-
 type PrimaryExpression interface {
 	Expression
 }
-
-// MARK: - ClassExpression
 
 // ClassExpression [Yield, Await] :
 // - class BindingIdentifier[?Yield, ?Await] opt ClassTail[?Yield, ?Await]
@@ -77,8 +69,6 @@ func (p *ClassExpression) Evaluation(vm *VM) (co CompletionValue) {
 func (p *ClassExpression) String() string {
 	return "ClassExpression"
 }
-
-// MARK: - RegularExpressionLiteral
 
 type PrimaryExpressionRegularExpressionLiteral struct {
 	PrimaryExpression
@@ -143,8 +133,6 @@ func (b *BindingIdentifier) BindingInitialization(vm *VM, value Value, env Envir
 	return vm.InitializeBoundName(name, value, env)
 }
 
-// MARK: - IdentifierReference
-
 type (
 	IdentifierName        = string
 	PrivateIdentifierName string
@@ -176,8 +164,6 @@ func (p *IdentifierReference) Evaluation(vm *VM) CompletionValue {
 func (p *IdentifierReference) String() string {
 	return string(p.Identifier)
 }
-
-// MARK: - AsyncFunctionExpression
 
 type AsyncFunctionExpression struct {
 	PrimaryExpression
@@ -252,8 +238,6 @@ func (p *AsyncFunctionExpression) InstantiateAsyncFunctionExpression(
 func (p *AsyncFunctionExpression) String() string {
 	return "AsyncFunctionExpression"
 }
-
-// MARK: - GeneratorExpression
 
 // GeneratorExpression :
 //   - function * BindingIdentifier[+Yield, ~Await] opt ( FormalParameters[+Yield, ~Await]
@@ -346,8 +330,6 @@ func (p *GeneratorExpression) String() string {
 	return "GeneratorExpression"
 }
 
-// MARK: - AsyncGeneratorExpression
-
 type PrimaryExpressionAsyncGeneratorExpression struct {
 	PrimaryExpression
 	IdentifierName   IdentifierName
@@ -409,8 +391,6 @@ func (p *PrimaryExpressionAsyncGeneratorExpression) String() string {
 	return "AsyncGeneratorExpression"
 }
 
-// MARK: - ThisExpression
-
 // This keyword
 // spec: 13.2.1
 type PrimaryExpressionThis struct {
@@ -431,8 +411,6 @@ func (p *PrimaryExpressionThis) Evaluation(vm *VM) CompletionValue {
 func (p *PrimaryExpressionThis) String() string {
 	return "this"
 }
-
-// MARK: - ParenthesizedExpression
 
 // ParenthesizedExpression [Yield, Await] :
 // - ( Expression[+In, ?Yield, ?Await] )
@@ -464,8 +442,6 @@ func (p *ParenthesizedExpression) Evaluation(vm *VM) CompletionValue {
 func (p *ParenthesizedExpression) String() string {
 	return "(" + p.Expression.String() + ")"
 }
-
-// MARK: - ArrayLiteral
 
 type (
 	ArrayElement interface {
@@ -748,8 +724,6 @@ func (p *ArrayLiteral) String() string {
 	return sb
 }
 
-// MARK: - ObjectLiteral
-
 // ObjectLiteral [Yield, Await] :
 // - { }
 // - { PropertyDefinitionList[?Yield, ?Await] }
@@ -818,8 +792,6 @@ func (p *PropertyDefinitionList) String() string {
 	}
 	return sb
 }
-
-// MARK: - PropertyDefinition
 
 // PropertyDefinition [Yield, Await] :
 // - IdentifierReference[?Yield, ?Await]
@@ -951,8 +923,6 @@ func (p *PropertyDefinitionSpread) PropertyDefinitionEvaluation(vm *VM, object O
 func (p *PropertyDefinitionSpread) String() string {
 	return "..." + p.Spread.String()
 }
-
-// MARK: - Method Definition
 
 type MethodDefinitionType int
 
@@ -1203,14 +1173,10 @@ func (p *MethodDefinition) String() string {
 	return "MethodDefinition " + p.PropertyName.String()
 }
 
-// MARK: - FieldDefinition
-
 type FieldDefinition struct {
 	PropertyName PropertyName
 	Initializer  Expression
 }
-
-// MARK: - PropertyName
 
 // PropertyName [Yield, Await] :
 // - LiteralPropertyName
@@ -1323,8 +1289,6 @@ func (p *ComputedPropertyName) Evaluation(vm *VM) (co CompletionValue) {
 	return k.ToValue().ToCompletion()
 }
 
-// MARK: - FunctionExpression
-
 // FunctionExpression :
 //   - function BindingIdentifier[~Yield, ~Await] opt ( FormalParameters[~Yield, ~Await] )
 //     { FunctionBody[~Yield, ~Await] }
@@ -1417,8 +1381,6 @@ func (p *FunctionExpression) String() string {
 	return "FunctionExpression " + string(p.Identifier)
 }
 
-// MARK: - AsyncArrowFunction
-
 // AsyncArrowFunction [In, Yield, Await] :
 //   - async [no LineTerminator here] AsyncArrowBindingIdentifier[?Yield] [no LineTerminator
 //     here] => AsyncConciseBody[?In]
@@ -1468,8 +1430,6 @@ func (p *AsyncArrowFunction) InstantiateAsyncArrowFunctionExpression(
 func (p *AsyncArrowFunction) String() string {
 	return "AsyncArrowFunction"
 }
-
-// MARK: - ArrowFunction
 
 // ArrowFunction [In, Yield, Await] :
 // - ArrowParameters[?Yield, ?Await] [no LineTerminator here] => ConciseBody[?In]
@@ -1523,8 +1483,6 @@ func (p *ArrowFunction) InstantiateArrowFunctionExpression(vm *VM, name Property
 func (p *ArrowFunction) String() string {
 	return "ArrowFunction"
 }
-
-// MARK: - MemberExpression
 
 type ASTProperty interface {
 	String() string
@@ -1612,8 +1570,6 @@ func (m *MemberExpression) String() string {
 	return m.Member.String() + "." + m.Property.String()
 }
 
-// MARK: - Literal
-
 // Literal :
 // NullLiteral
 // BooleanLiteral
@@ -1667,8 +1623,6 @@ func (l *LiteralBoolean) String() string {
 	}
 	return "false"
 }
-
-// MARK: - NumericLiteral
 
 type NumericSystem int
 
@@ -1734,8 +1688,6 @@ func (l *NumericLiteral) String() string {
 	return l.Value
 }
 
-// MARK: - StringLiteral
-
 type StringLiteral struct {
 	Literal
 	Value string
@@ -1756,8 +1708,6 @@ func (l *StringLiteral) Evaluation(vm *VM) CompletionValue {
 func (l *StringLiteral) String() string {
 	return "StringLiteral: " + l.Value
 }
-
-// MARK: - Expression
 
 type AssignmentTargetType int
 
@@ -1804,8 +1754,6 @@ func ExpressionAnalyze(e Expression, a AnalyzeQuery) bool {
 	}
 	panic("unreachable")
 }
-
-// MARK: - ImportCall
 
 type ExpressionImportCall struct {
 	*expressionDefaultImpl
@@ -1879,8 +1827,6 @@ func loadDynamicModule(
 	}()
 	return agent.ModuleGraph.Load(referrer, specifier, hostDefined)
 }
-
-// MARK: - OptionalExpression
 
 // OptionalExpression [Yield, Await] :
 // - MemberExpression[?Yield, ?Await] OptionalChain[?Yield, ?Await]
@@ -2041,8 +1987,6 @@ func (o *OptionalExpressionProperty) String() string {
 	return string(o.Identifier)
 }
 
-// MARK: - MetaProperty
-
 type MetaProperty interface {
 	Expression
 }
@@ -2070,8 +2014,6 @@ func (m *MetaPropertyImportMeta) AssignmentTargetType() AssignmentTargetType {
 func (m *MetaPropertyImportMeta) String() string {
 	return "import.meta"
 }
-
-// MARK: - SuperProperty
 
 type SuperProperty interface {
 	Expression
@@ -2149,8 +2091,6 @@ func makeSuperPropertyReference(agent *Agent, propertyName *ReferencedName, stri
 	)
 }
 
-// MARK: - SuperCall
-
 // SuperCall [Yield, Await] :
 // - super Arguments[?Yield, ?Await]
 type SuperCall struct {
@@ -2191,8 +2131,6 @@ func (e *SuperCall) String() string {
 	return "super(" + e.Arguments.String() + ")"
 }
 
-// MARK: - PrimaryExpression
-
 type ExpressionPrimary struct {
 	Expression
 	PrimaryExpression PrimaryExpression
@@ -2229,8 +2167,6 @@ func PrimaryExpressionAnalyze(e PrimaryExpression, a AnalyzeQuery) bool {
 		panic("unreachable")
 	}
 }
-
-// MARK: - TemplateLiteral
 
 type TemplateSpan struct {
 	Text       string
@@ -2427,8 +2363,6 @@ func (t *TemplateLiteral) String() string {
 	return t.SourceText
 }
 
-// MARK: - UpdateExpression
-
 type UpdateOperator int
 
 const (
@@ -2541,8 +2475,6 @@ func (e *UpdateExpression) String() string {
 	}
 	return e.Operand.String() + e.Operator.String()
 }
-
-// MARK: - AssignmentExpression
 
 // AssignmentOperator : one of
 // *= /= %= += -= <<= >>= >>>= &= ^= |= **=
@@ -2917,8 +2849,6 @@ func (e *AssignmentExpression) String() string {
 	return e.Left.String() + " " + e.Operator.String() + " " + e.Right.String()
 }
 
-// MARK: - NewExpression
-
 // NewExpression [Yield, Await] :
 // MemberExpression[?Yield, ?Await]
 // new NewExpression[?Yield, ?Await]
@@ -2977,8 +2907,6 @@ func (e *NewExpression) String() string {
 	sb += ")"
 	return sb
 }
-
-// MARK: - BinaryExpression
 
 type BinaryOperator int
 
@@ -3076,8 +3004,6 @@ func (b *ExpressionBinaryExpression) String() string {
 	return b.Left.String() + " " + b.Operator.String() + " " + b.Right.String()
 }
 
-// MARK: - SequenceExpression
-
 type ExpressionSequenceExpression struct {
 	Expression
 	Expressions []Expression
@@ -3104,8 +3030,6 @@ func (e *ExpressionSequenceExpression) String() string {
 	}
 	return sb
 }
-
-// MARK: - ConditionalExpression
 
 // ConditionalExpression [In, Yield, Await] :
 //   - ShortCircuitExpression[?In, ?Yield, ?Await]
@@ -3145,8 +3069,6 @@ func (e *ConditionalExpression) Evaluation(vm *VM) (co CompletionValue) {
 func (e *ConditionalExpression) String() string {
 	return e.Test.String() + " ? " + e.Consequent.String() + " : " + e.Alternate.String()
 }
-
-// MARK: - LogicalExpression
 
 type LogicalOperator int
 
@@ -3267,8 +3189,6 @@ func (e *ExpressionLogicalExpression) String() string {
 	return e.Left.String() + " " + e.Operator.String() + " " + e.Right.String()
 }
 
-// MARK: - EqualityExpression
-
 type EqualityOperator int
 
 const (
@@ -3330,8 +3250,6 @@ func (e *EqualityExpression) Evaluation(vm *VM) (co CompletionValue) {
 func (e *EqualityExpression) String() string {
 	return e.Left.String() + " " + e.Operator.String() + " " + e.Right.String()
 }
-
-// MARK: - RelationalExpression
 
 type RelationalOperator int
 
@@ -3438,8 +3356,6 @@ func (e *RelationalExpression) Evaluation(vm *VM) (co CompletionValue) {
 func (e *RelationalExpression) String() string {
 	return e.Left.String() + " " + e.Operator.String() + " " + e.Right.String()
 }
-
-// MARK: - UnaryExpression
 
 type UnaryOperator int
 
@@ -3598,8 +3514,6 @@ func (u *UnaryExpression) Evaluation(vm *VM) (co CompletionValue) {
 func (u *UnaryExpression) String() string {
 	return "UnaryExpression " + u.Operator.String() + " " + u.Operand.String()
 }
-
-// MARK: - CallExpression
 
 // ArgumentList[Yield, Await] :
 // AssignmentExpression[+In, ?Yield, ?Await]
@@ -3841,8 +3755,6 @@ func (c *CallExpression) String() string {
 	return sb
 }
 
-// MARK: - Statement
-
 type Statement interface {
 	ASTNode
 	_statement()
@@ -3864,8 +3776,6 @@ func StatementAnalyze(s Statement, a AnalyzeQuery) bool {
 	panic("unreachable")
 }
 
-// MARK: - EmptyStatement
-
 type StatementEmpty struct {
 	Statement
 }
@@ -3881,8 +3791,6 @@ func (s *StatementEmpty) Evaluation(vm *VM) (co CompletionValue) {
 func (s *StatementEmpty) String() string {
 	return ""
 }
-
-// MARK: - TryStatement
 
 // CatchParameter [Yield, Await] :
 // - BindingIdentifier[?Yield, ?Await]
@@ -4019,8 +3927,6 @@ func (t *TryStatement) String() string {
 	return sb
 }
 
-// MARK: - ExpressionStatement
-
 type StatementExpression struct {
 	Statement
 	Expression Expression
@@ -4040,8 +3946,6 @@ func (s *StatementExpression) String() string {
 	e := s.Expression.String()
 	return "ExpressionStatement " + e
 }
-
-// MARK: - BreakableStatement
 
 // BreakableStatement [Yield, Await, Return] :
 // - IterationStatement[?Yield, ?Await, ?Return]
@@ -4068,8 +3972,6 @@ func (b *BreakableStatement) String() string {
 	return b.IterationStatement.String()
 }
 
-// MARK: - ThrowStatement
-
 // ThrowStatement [Yield, Await] :
 // - throw [no LineTerminator here] Expression[+In, ?Yield, ?Await] ;
 type ThrowStatement struct {
@@ -4092,8 +3994,6 @@ func (s *ThrowStatement) Evaluation(vm *VM) (co CompletionValue) {
 func (s *ThrowStatement) String() string {
 	return "ThrowStatement " + s.Expression.String()
 }
-
-// MARK: - Function
 
 type FunctionType int
 
@@ -4146,8 +4046,6 @@ func (f *FunctionBody) Evaluation(vm *VM) CompletionValue {
 func (f *FunctionBody) String() string {
 	return f.StatementList.String()
 }
-
-// MARK: - FormalParameters
 
 type FormalParameters struct {
 	Items []FormalParametersItem
@@ -4233,7 +4131,6 @@ type FormalParametersItem interface {
 	ContainsExpression() bool
 }
 
-// MARK:-
 type FormalParameterFunctionRestParameter struct {
 	FormalParametersItem
 	BindingRestElement BindingRestElement
@@ -4242,8 +4139,6 @@ type FormalParameterFunctionRestParameter struct {
 func (f *FormalParameterFunctionRestParameter) ContainsExpression() bool {
 	return f.BindingRestElement.ContainsExpression()
 }
-
-// MARK: - BindingRestElement
 
 type BindingRestElement interface {
 	ASTNode
@@ -4294,8 +4189,6 @@ func (b *BindingRestElementPattern) String() string {
 	return "..." + b.Pattern.String()
 }
 
-// MARK: - FormalParameter
-
 type FormalParameter struct {
 	FormalParametersItem
 	BindingElement *BindingElement
@@ -4304,8 +4197,6 @@ type FormalParameter struct {
 func (f *FormalParameter) String() string {
 	return f.BindingElement.String()
 }
-
-// MARK: - BindingElement
 
 // SingleNameBinding [Yield, Await] :
 // - BindingIdentifier[?Yield, ?Await] Initializer[+In, ?Yield, ?Await] opt
@@ -4712,8 +4603,6 @@ func (b *BindingElement) BindingInitialization(vm *VM, value Value, env Environm
 	panic("BindingElement: missing binding variant")
 }
 
-// MARK: - IfStatement
-
 // IfStatement [Yield, Await, Return] :
 //   - if ( Expression[+In, ?Yield, ?Await] ) Statement[?Yield, ?Await, ?Return] else
 //     Statement[?Yield, ?Await, ?Return]
@@ -4771,8 +4660,6 @@ func (s *IfStatement) String() string {
 	}
 	return sb
 }
-
-// MARK: - SwitchStatement
 
 // SwitchStatement [Yield, Await, Return] :
 // - switch ( Expression[+In, ?Yield, ?Await] ) CaseBlock[?Yield, ?Await, ?Return]
@@ -5031,13 +4918,9 @@ func (d *DefaultClause) String() string {
 	return "DefaultClause " + d.StatementList.String()
 }
 
-// MARK: - IterationStatement
-
 type IterationStatement interface {
 	Statement
 }
-
-// MARK: - WhileStatement
 
 // WhileStatement :
 // - while ( Expression ) Statement
@@ -5085,8 +4968,6 @@ func (s *WhileStatement) String() string {
 	sb += s.Body.String()
 	return sb
 }
-
-// MARK: - ForStatement
 
 type ForStatementInitializer interface {
 	ASTNode
@@ -5192,8 +5073,6 @@ func (s *ForStatement) String() string {
 	sb += s.Body.String()
 	return sb
 }
-
-// MARK: - ForOfStatement
 
 // ForOfStatement [Yield, Await, GetLastValue] :
 // - for ( [lookahead ∉ { let, async of}] LeftHandSideExpression[?Yield, ?Await] of
@@ -5403,8 +5282,6 @@ func (f *ForDeclaration) String() string {
 	return letOrConst + " " + f.ForBinding.String()
 }
 
-// MARK: - LabelledStatement
-
 // LabelledStatement : LabelIdentifier : LabelledItem
 type LabelledStatement struct {
 	Statement
@@ -5460,8 +5337,6 @@ func evaluateIterationWithLabels(vm *VM, iteration IterationStatement, labelSet 
 	}
 }
 
-// MARK: - BreakStatement
-
 // BreakStatement [Yield, Await] :
 // - break ;
 // - break [no LineTerminator here] LabelIdentifier[?Yield, ?Await] ;
@@ -5495,8 +5370,6 @@ func (s *BreakStatement) String() string {
 	return "Break"
 }
 
-// MARK: - ContinueStatement
-
 type StatementContinue struct {
 	Statement
 	Label IdentifierName
@@ -5516,8 +5389,6 @@ func (s *StatementContinue) String() string {
 	}
 	return "Continue"
 }
-
-// MARK: - ReturnStatement
 
 // ReturnStatement [Yield, Await] :
 // - return ;
@@ -5551,8 +5422,6 @@ func (s *ReturnStatement) String() string {
 	}
 	return "CompletionTypeReturn"
 }
-
-// MARK: - Declaration
 
 // Declaration [Yield, Await] :
 // - HoistableDeclaration[?Yield, ?Await, ~Default]
@@ -5588,8 +5457,6 @@ func DeclarationAnalyze(d Declaration, a AnalyzeQuery) bool {
 	return false
 }
 
-// MARK: - HoistableDeclaration
-
 // HoistableDeclaration [Yield, Await, Default] :
 // - FunctionDeclaration[?Yield, ?Await, ?Default]
 // - GeneratorDeclaration[?Yield, ?Await, ?Default]
@@ -5624,8 +5491,6 @@ func instantiateHoistableDeclaration(
 	}
 }
 
-// MARK: - FunctionDeclaration
-
 // DeclarationHoistableFunction adapts FunctionDeclaration to the shared
 // declaration interface used by parser productions.
 type DeclarationHoistableFunction struct {
@@ -5647,8 +5512,6 @@ func (d *DeclarationHoistableFunction) BoundNames() []IdentifierName {
 func (d *DeclarationHoistableFunction) String() string {
 	return d.FunctionDeclaration.String()
 }
-
-// MARK: - AsyncFunctionDeclaration
 
 type DeclarationHoistableAsyncFunction struct {
 	DeclarationHoistable
@@ -5711,8 +5574,6 @@ func (d *AsyncFunctionDeclaration) instantiateAsyncFunctionObject(agent *Agent, 
 func (d *AsyncFunctionDeclaration) String() string {
 	return "AsyncFunctionDeclaration " + string(d.Identifier)
 }
-
-// MARK: - AsyncGeneratorDeclaration
 
 type DeclarationHoistableAsyncGenerator struct {
 	DeclarationHoistable
@@ -5783,8 +5644,6 @@ func (d *AsyncGeneratorDeclaration) String() string {
 	return "AsyncGeneratorDeclaration " + string(d.Identifier)
 }
 
-// MARK: - GeneratorDeclaration
-
 type DeclarationHoistableGenerator struct {
 	DeclarationHoistable
 	GeneratorDeclaration *GeneratorDeclaration
@@ -5853,8 +5712,6 @@ func (d *GeneratorDeclaration) instantiateGeneratorFunctionObject(agent *Agent, 
 func (d *GeneratorDeclaration) String() string {
 	return "GeneratorDeclaration " + string(d.Identifier)
 }
-
-// MARK: - ClassDeclaration
 
 // ClassDeclaration [Yield, Await, Default] :
 // - class BindingIdentifier[?Yield, ?Await] ClassTail[?Yield, ?Await]
@@ -5973,11 +5830,9 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 	if len(c.ClassBody.ClassElementList.Items) > 0 {
 		privateBoundIdentifiers := c.ClassBody.PrivateBoundIdentifiers()
 		for _, privateBoundIdentifier := range privateBoundIdentifiers {
-			names := lo.Map(classPrivateEnvironment.Names, func(item PrivateName, index int) string {
-				return item.Symbol.Description
-			})
-			if lo.Contains(names, string(privateBoundIdentifier)) {
-			} else {
+			if !slices.ContainsFunc(classPrivateEnvironment.Names, func(item PrivateName) bool {
+				return item.Symbol.Description == string(privateBoundIdentifier)
+			}) {
 				symbol := agent.CreateSymbol(string(privateBoundIdentifier))
 				symbol.IsPrivate = true
 				classPrivateEnvironment.Names = append(classPrivateEnvironment.Names, PrivateName{
@@ -6115,8 +5970,8 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 
 	elements := c.ClassBody.NonConstructorElements()
 
-	instancePrivateMethods := &pkg.Stack[*PrivateElement]{}
-	staticPrivateMethods := &pkg.Stack[*PrivateElement]{}
+	instancePrivateMethods := &stack[*PrivateElement]{}
+	staticPrivateMethods := &stack[*PrivateElement]{}
 
 	instanceFields := make([]*ClassFieldDefinition, 0)
 
@@ -6154,7 +6009,7 @@ func (c *ClassTail) ClassDefinitionEvaluation(vm *VM, classBinding string, class
 		} else if result.privateElement != nil {
 			pme := result.privateElement
 			Assert(pme.Kind == PrivateElementKindMethod || pme.Kind == PrivateElementKindAccessor)
-			var container *pkg.Stack[*PrivateElement]
+			var container *stack[*PrivateElement]
 			if !ClassElementIsStatic(classElement) {
 				container = instancePrivateMethods
 			} else {
@@ -6279,8 +6134,6 @@ func (c *ClassBody) String() string {
 	return c.ClassElementList.String()
 }
 
-// MARK: - ClassElementList
-
 type ClassElementList struct {
 	Items []ClassElement
 }
@@ -6295,8 +6148,6 @@ func (c *ClassElementList) String() string {
 	}
 	return sb
 }
-
-// MARK: - Class: ClassElement
 
 type ClassElementKind int
 
@@ -6333,8 +6184,6 @@ func ClassElementIsStatic(c ClassElement) bool {
 		return false
 	}
 }
-
-// MARK: - ClassElement: ClassStaticBlock
 
 type ClassElementStaticBlock struct {
 	ClassElement
@@ -6378,8 +6227,6 @@ func (c *ClassElementStaticBlock) ClassElementEvaluation(vm *VM, homeObject Obje
 func (c *ClassElementStaticBlock) String() string {
 	return "static { ... }"
 }
-
-// MARK: - ClassElement: FieldDefinition, StaticFieldDefinition
 
 type ClassElementFieldDefinition struct {
 	ClassElement
@@ -6458,8 +6305,6 @@ func (c *ClassElementFieldDefinition) ClassElementKind() ClassElementKind {
 	return ClassElementKindNonConstructorMethod
 }
 
-// MARK: - ClassElement: EmptyStatement
-
 type ClassElementEmpty struct {
 	ClassElement
 }
@@ -6472,8 +6317,6 @@ func (c *ClassElementEmpty) ClassElementEvaluation(vm *VM, obj ObjectType) (resu
 	// return UNUSED
 	return
 }
-
-// MARK: - ClassElement: MethodDefinition
 
 type ClassElementMethodDefinition struct {
 	ClassElement
@@ -6509,10 +6352,6 @@ func (c *ClassElementMethodDefinition) ClassElementKind() ClassElementKind {
 func (c *ClassElementMethodDefinition) String() string {
 	return c.MethodDefinition.String()
 }
-
-// MARK: - Class: MethodDefinition
-
-// MARK: - LexicalDeclaration
 
 type LetOrConst int
 
@@ -6665,8 +6504,6 @@ func (l *LexicalBinding) String() string {
 	return string(l.Identifier)
 }
 
-// MARK: - FunctionDeclaration
-
 // FunctionDeclaration [Yield, Await, Default] :
 // - function BindingIdentifier[?Yield, ?Await] ( FormalParameters[~Yield, ~Await] ) {
 // - FunctionBody[~Yield, ~Await] }
@@ -6719,8 +6556,6 @@ func (f *FunctionDeclaration) Evaluation(vm *VM) CompletionValue {
 func (f *FunctionDeclaration) String() string {
 	return "FunctionDeclaration " + string(f.Identifier)
 }
-
-// MARK: - BlockStatement
 
 // BlockStatement [Yield, Await, Return] :
 // - Block[?Yield, ?Await, ?Return]
@@ -6944,8 +6779,6 @@ func (e *ExpressionStatement) String() string {
 	return e.Expression.String()
 }
 
-// MARK: - Script
-
 type Script struct {
 	StatementList StatementList
 }
@@ -6957,8 +6790,6 @@ func (s *Script) Evaluation(vm *VM) CompletionValue {
 func (s *Script) String() string {
 	return s.StatementList.String()
 }
-
-// MARK: - Module
 
 // Module :
 // - ModuleBody[opt]
@@ -7061,8 +6892,6 @@ func (m ModuleItemList) moduleRequests() (l []string) {
 	return
 }
 
-// MARK: - ModuleItem
-
 // ModuleItem :
 // - ImportDeclaration
 // - ExportDeclaration
@@ -7071,8 +6900,6 @@ type ModuleItem interface {
 	String() string
 	StaticSemanticsModuleRequests
 }
-
-// MARK: - ModuleItem: StatementListItem
 
 type ModuleItemStatementListItem struct {
 	StatementListItem StatementListItem
@@ -7092,8 +6919,6 @@ func (m *ModuleItemStatementListItem) String() string {
 	return m.StatementListItem.String()
 }
 
-// MARK: - ModuleItem: ImportDeclaration
-
 type ModuleItemImportDeclaration struct {
 	ImportDeclaration *ImportDeclaration
 }
@@ -7108,8 +6933,6 @@ func (m *ModuleItemImportDeclaration) moduleRequests() (l []string) {
 func (m *ModuleItemImportDeclaration) String() string {
 	return m.ImportDeclaration.String()
 }
-
-// MARK: - ModuleItem: ExportDeclaration
 
 // ExportDeclaration :
 //   - export ExportFromClause FromClause ;
@@ -7502,8 +7325,6 @@ func moduleStringLiteral(literal *StringLiteral) string {
 
 func (m *ModuleItemExportDeclaration) _moduleItem() {}
 
-// MARK: - Import
-
 // ImportDeclaration :
 // - import ImportClause FromClause ;
 // - import ModuleSpecifier ;
@@ -7696,8 +7517,6 @@ func (i *ImportSpecifier) String() string {
 	return string(i.ImportedBinding)
 }
 
-// MARK: - AwaitExpression
-
 // AwaitExpression [Yield] :
 // - await UnaryExpression[?Yield, +Await]
 type AwaitExpression struct {
@@ -7726,7 +7545,7 @@ func Await(agent *Agent, value Value) (co CompletionValue) {
 	asyncContext := agent.RunningExecutionContext()
 	promise := PromiseResolve(agent, realm.Intrinsics.Promise, value)
 	var fulfilledClosure BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		v := pkg.SliceSafeGet(argumentsList, 0)
+		v := argumentAt(argumentsList, 0)
 		asyncContext.Result = v.ToCompletion()
 		asyncContext.awaitCh <- struct{}{}
 		return UndefinedValue
@@ -7767,8 +7586,6 @@ func Await(agent *Agent, value Value) (co CompletionValue) {
 	Assert(asyncContext == agent.RunningExecutionContext())
 	return asyncContext.Result
 }
-
-// MARK: - YieldExpression
 
 // YieldExpression [In, Await] :
 // yield

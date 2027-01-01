@@ -521,7 +521,10 @@ func NewArrayBufferPrototype(realm *Realm) ObjectType {
 		if newByteLength > o.MaxByteLength() {
 			return co.ThrowError(agent, RangeError, "newByteLength > maxByteLength")
 		}
-		hostHandled := HostResizeArrayBuffer(o, newByteLength)
+		hostHandled := ResizeArrayBufferHandledUnhandled
+		if agent.HostHooks != nil && agent.HostHooks.HostResizeArrayBuffer != nil {
+			hostHandled = agent.HostHooks.HostResizeArrayBuffer(o, newByteLength)
+		}
 		if hostHandled == ResizeArrayBufferHandledHandled {
 			return UndefinedValue
 		}

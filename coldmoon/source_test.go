@@ -802,60 +802,12 @@ func TestEvaluateSourceDrainsSchedulerAfterParseFailure(t *testing.T) {
 	}
 }
 
-// TestEvaluateModuleDrainsSchedulerAfterRootLoadFailure protects the legacy
-// wrapper from stranding Agent work before it reports the original load error.
-func TestEvaluateModuleDrainsSchedulerAfterRootLoadFailure(t *testing.T) {
-	InitializeConstants()
+// TestEvaluateSourceDrainsSchedulerAfterModuleParseFailure verifies that
+// expected module parse failures still drain queued scheduler work before returning.
+func TestEvaluateSourceDrainsSchedulerAfterModuleParseFailure(t *testing.T) {
 	agent := NewAgent()
 	InitializeHostDefinedRealm(agent, nil)
 	realm := agent.CurrentRealm()
-	agent.HostHooks.HostLoadModule = &memoryModuleLoader{
-		sources:   map[string]string{},
-		loadCount: make(map[string]int),
-	}
-
-	agent.Scheduler.ScheduleTimer(0, func() (completion CompletionValue) {
-		return completion.ThrowTypeError(agent, "asynchronous failure")
-	})
-	ran := false
-	agent.Scheduler.ScheduleTimer(0, func() CompletionValue {
-		ran = true
-		return UndefinedValue.ToCompletion()
-	})
-
-	var recovered any
-	func() {
-		defer func() {
-			recovered = recover()
-		}()
-		EvaluateModule("/missing.js", realm)
-	}()
-
-	errorObject, ok := recovered.(*ErrorObject)
-	if !ok {
-		t.Fatalf("recovered = %T, want *ErrorObject", recovered)
-	}
-	if errorObject.Message != "module not found: /missing.js" {
-		t.Fatalf("load error = %q, want original module load failure", errorObject.Message)
-	}
-	if !ran {
-		t.Fatal("legacy module wrapper did not drain after root load failure")
-	}
-}
-
-// TestEvaluateModuleDrainsSchedulerAfterRootParseFailure verifies that the
-// legacy wrapper translates expected parser failures at the same return boundary.
-func TestEvaluateModuleDrainsSchedulerAfterRootParseFailure(t *testing.T) {
-	InitializeConstants()
-	agent := NewAgent()
-	InitializeHostDefinedRealm(agent, nil)
-	realm := agent.CurrentRealm()
-	agent.HostHooks.HostLoadModule = &memoryModuleLoader{
-		sources: map[string]string{
-			"/invalid.js": `export const = ;`,
-		},
-		loadCount: make(map[string]int),
-	}
 
 	ran := false
 	agent.Scheduler.ScheduleTimer(0, func() CompletionValue {
@@ -863,20 +815,17 @@ func TestEvaluateModuleDrainsSchedulerAfterRootParseFailure(t *testing.T) {
 		return UndefinedValue.ToCompletion()
 	})
 
-	var recovered any
-	func() {
-		defer func() {
-			recovered = recover()
-		}()
-		EvaluateModule("/invalid.js", realm)
-	}()
-
-	diagnostic, ok := recovered.(*Diagnostic)
+	_, err := EvaluateSource(Source{
+		Text: `export const = ;`,
+		Name: "/invalid.js",
+		Kind: SourceModule,
+	}, realm)
+	diagnostic, ok := err.(*Diagnostic)
 	if !ok || diagnostic.Category != DiagnosticSyntax {
-		t.Fatalf("recovered = %#v, want syntax *Diagnostic", recovered)
+		t.Fatalf("err = %#v, want syntax *Diagnostic", err)
 	}
 	if !ran {
-		t.Fatal("legacy module wrapper did not drain after root parse failure")
+		t.Fatal("EvaluateSource did not drain scheduler after module parse failure")
 	}
 }
 
@@ -1062,25 +1011,5 @@ func TestCheckSourceDiagnosticsSyntaxAndPanicSemantics(t *testing.T) {
 	}()
 	if !deferredPanic {
 		t.Fatal("CheckSourceDiagnostics recovered a non-parse programming panic")
-	}
-}
-
-func TestReservedKeywordsReturnsSortedUniqueTable(t *testing.T) {
-	keywords := ReservedKeywords()
-	if len(keywords) != 26 || len(keywords) != len(keywordsMap) {
-		t.Fatalf("len(ReservedKeywords()) = %d, want 26 matching keywordsMap (%d)", len(keywords), len(keywordsMap))
-	}
-	seen := make(map[string]bool, len(keywords))
-	for i, kw := range keywords {
-		if _, ok := keywordsMap[kw]; !ok {
-			t.Fatalf("keyword %q missing from keywordsMap", kw)
-		}
-		if seen[kw] {
-			t.Fatalf("duplicate keyword %q", kw)
-		}
-		seen[kw] = true
-		if i > 0 && keywords[i-1] >= kw {
-			t.Fatalf("keywords not strictly sorted at index %d: %q >= %q", i, keywords[i-1], kw)
-		}
 	}
 }

@@ -38,7 +38,6 @@ func FuzzMigrate(f *testing.F) {
 			SourceName:    "fuzz.js",
 			Module:        false,
 			LooseEquality: LooseEqualityHelper,
-			TypeofNull:    TypeofNullCompat,
 		}); err == nil && res != nil {
 			_ = coldmoon.CheckSourceDiagnostics(coldmoon.Source{
 				Text:   res.Code,
@@ -52,7 +51,6 @@ func FuzzMigrate(f *testing.F) {
 			SourceName:    "fuzz.mjs",
 			Module:        true,
 			LooseEquality: LooseEqualityStrict,
-			TypeofNull:    TypeofNullNative,
 		}); err == nil && res != nil {
 			_ = coldmoon.CheckSourceDiagnostics(coldmoon.Source{
 				Text:   res.Code,

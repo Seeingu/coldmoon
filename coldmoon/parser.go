@@ -1,9 +1,8 @@
 package coldmoon
 
 import (
+	"slices"
 	"strconv"
-
-	"github.com/samber/lo"
 )
 
 type Parser struct {
@@ -598,7 +597,7 @@ func (p *Parser) exportFromClause() (e *ExportFromClause) {
 func (p *Parser) moduleExportName() (m *ModuleExportName, ok bool) {
 	m = &ModuleExportName{}
 	t := p.tokenizer.CurrentToken
-	if t.Type == TIdentifier || lo.Contains(lo.Values(keywordsMap), t.Type) {
+	if t.Type == TIdentifier || isKeywordTokenType(t.Type) {
 		p.tokenizer.Next()
 		m.IdentifierName = IdentifierName(t.Value)
 		return m, true
@@ -915,16 +914,12 @@ func (p *Parser) importSpecifier() (s *ImportSpecifier, ok bool) {
 	return spec, true
 }
 
-// MARK: - ParserContext
-
 type ParserContext struct {
 	FileName    string
 	BaseDir     string
 	Syntax      SyntaxMode
 	RetainTypes bool
 }
-
-// MARK: - Precedence
 
 type (
 	precedence                 int
@@ -1127,8 +1122,6 @@ func (p *Parser) associativity(t TokenType) associativity {
 func (p *Parser) associativityAlt(flag precedenceAssociativityAlt) associativity {
 	return p.acceptContextAlt(flag).associativity
 }
-
-// MARK: - Parse
 
 func (p *Parser) ParseNode() StatementList {
 	return p.statementList()
@@ -2764,8 +2757,6 @@ func (p *Parser) defaultClause() *DefaultClause {
 	return clause
 }
 
-// MARK: - Iteration
-
 func (p *Parser) iterationStatement() IterationStatement {
 	t := p.tokenizer.CurrentToken
 	inIteration := p.inIteration
@@ -3030,8 +3021,6 @@ func (p *Parser) whileStatement() *WhileStatement {
 	}
 }
 
-// MARK: - CompletionTypeReturn
-
 func (p *Parser) returnStatement() *ReturnStatement {
 	start := p.tokenizer.CurrentStartIndex()
 	keyword := p.tokenizer.CurrentToken
@@ -3056,8 +3045,6 @@ func (p *Parser) returnStatement() *ReturnStatement {
 	p.recordSpan(stmt, start)
 	return stmt
 }
-
-// MARK: - Condition
 
 func (p *Parser) ifStatement() *IfStatement {
 	p.tokenizer.MustMatch(TIf)
@@ -3670,7 +3657,7 @@ func (p *Parser) logicalExpression(left Expression, accept *acceptContext) *Expr
 		TPipePipe,
 		TQuestionQuestion,
 	}
-	if lo.Contains(tokenTypes, t.Type) {
+	if slices.Contains(tokenTypes, t.Type) {
 		p.tokenizer.Next()
 		right := p.expression(accept)
 		return &ExpressionLogicalExpression{
@@ -3705,7 +3692,7 @@ func (p *Parser) relationalExpression(left Expression, accept *acceptContext) *R
 		TGreaterThanEquals,
 		TInstanceof,
 	}
-	if lo.Contains(tokenTypes, t.Type) {
+	if slices.Contains(tokenTypes, t.Type) {
 		p.tokenizer.Next()
 		right := p.expression(accept)
 		return &RelationalExpression{
@@ -4208,7 +4195,7 @@ func (p *Parser) propertyName() (PropertyName, bool) {
 		}
 		p.tokenizer.MustMatch(TRightBracket)
 	default:
-		if !lo.Contains(lo.Values(keywordsMap), t.Type) {
+		if !isKeywordTokenType(t.Type) {
 			return nil, false
 		}
 		p.tokenizer.Next()
@@ -4618,7 +4605,6 @@ func parserRecoverOk[T any](p *Parser, f func() T) (r T, ok bool) {
 				p.tokenizer.popCachedState()
 				panic(failure)
 			}
-			// fmt.Println("parser recovered from: ", pkg.GetFunctionName(f), r)
 			p.tokenizer.restore()
 			ok = false
 		} else {

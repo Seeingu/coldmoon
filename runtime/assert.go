@@ -2,7 +2,6 @@ package runtime
 
 import (
 	"github.com/Seeingu/coldmoon/coldmoon"
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 func defineAssert(realm *coldmoon.Realm) {
@@ -19,34 +18,33 @@ func defineAssert(realm *coldmoon.Realm) {
 		return errorObject.ToValue()
 	}
 	var assert coldmoon.BehaviorFn = func(thisArgument coldmoon.Value, argumentsList []coldmoon.Value, newTarget coldmoon.ObjectType) coldmoon.CompletionConvertable[coldmoon.Value] {
-		equality := pkg.SliceSafeGet(argumentsList, 0)
-		msg := pkg.SliceSafeGet(argumentsList, 1)
-		if equality == nil {
+		if len(argumentsList) == 0 || argumentsList[0] == nil {
 			panic(realm.Agent.ThrowException(coldmoon.TypeError, "assert: no arguments"))
 		}
+		equality := argumentsList[0]
 		if equality.ToBoolean() {
 			return coldmoon.UndefinedValue
 		}
 		txt := "assertion failed"
-		if msg == nil {
+		if len(argumentsList) <= 1 || argumentsList[1] == nil {
 			panic(failure(txt))
 		}
-		panic(failure(txt + ": " + msg.String()))
+		panic(failure(txt + ": " + argumentsList[1].String()))
 	}
 
 	var assertEqual coldmoon.BehaviorFn = func(thisArgument coldmoon.Value, argumentsList []coldmoon.Value, newTarget coldmoon.ObjectType) coldmoon.CompletionConvertable[coldmoon.Value] {
-		a := pkg.SliceSafeGet(argumentsList, 0)
-		b := pkg.SliceSafeGet(argumentsList, 1)
+		inv := coldmoon.BuiltinInvocation{Arguments: argumentsList}
+		a := inv.Argument(0)
+		b := inv.Argument(1)
 		equality := coldmoon.IsStrictlyEqual(a, b)
-		msg := pkg.SliceSafeGet(argumentsList, 2)
 		if equality {
 			return coldmoon.UndefinedValue
 		}
 		txt := "assertion failed: a is " + a.String() + ", b is " + b.String()
-		if msg == nil {
+		if len(argumentsList) <= 2 || argumentsList[2] == nil {
 			panic(failure(txt))
 		}
-		panic(failure(txt + "\nmsg: " + msg.String()))
+		panic(failure(txt + "\nmsg: " + argumentsList[2].String()))
 	}
 	coldmoon.DefineBuiltinFunction(realm, coldmoon.CMString("assert"), object, assert, 1)
 	coldmoon.DefineBuiltinFunction(realm, coldmoon.CMString("assertEqual"), object, assertEqual, 2)

@@ -3,9 +3,6 @@ package coldmoon
 import (
 	"math"
 	"strings"
-
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 )
 
 type ArrayObject struct {
@@ -267,7 +264,7 @@ func ArraySpeciesCreate(agent *Agent, originalArray ObjectType, length JSInt) (c
 		thisRealm := agent.CurrentRealm()
 		realmC := constructorObject.Object.GetFunctionRealm()
 		if thisRealm != realmC {
-			if pkg.FuncEqual(constructorObject.Object, realmC.Intrinsics.ArrayConstructor) {
+			if funcEqual(constructorObject.Object, realmC.Intrinsics.ArrayConstructor) {
 				c = UndefinedValue
 			}
 		}
@@ -513,12 +510,12 @@ func NewArrayConstructor(realm *Realm) ObjectType {
 	var from BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
 		items := argumentAt(args, 0)
-		mapFn := pkg.SliceSafeGet(args, 1)
-		thisArg := pkg.SliceSafeGet(args, 2)
+		mapFn := argumentAt(args, 1)
+		thisArg := argumentAt(args, 2)
 
 		c := this
 		var mapping bool
-		if mapFn == nil || mapFn == UndefinedValue {
+		if mapFn == UndefinedValue {
 			mapping = false
 		} else {
 			if !IsCallable(mapFn) {
@@ -661,14 +658,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 
 	var arrayMap BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 
 		array, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
@@ -760,14 +751,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 
 	var forEach BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 
 		array, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
@@ -904,14 +889,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var includes BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		searchElement := pkg.SliceSafeGet(args, 0)
-		fromIndex := pkg.SliceSafeGet(args, 1)
-		if searchElement == nil {
-			searchElement = UndefinedValue
-		}
-		if fromIndex == nil {
-			fromIndex = UndefinedValue
-		}
+		searchElement := argumentAt(args, 0)
+		fromIndex := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -949,14 +928,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var indexOf BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		searchElement := pkg.SliceSafeGet(args, 0)
-		fromIndex := pkg.SliceSafeGet(args, 1)
-		if searchElement == nil {
-			searchElement = UndefinedValue
-		}
-		if fromIndex == nil {
-			fromIndex = UndefinedValue
-		}
+		searchElement := argumentAt(args, 0)
+		fromIndex := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1002,11 +975,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var find BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		predicate := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if predicate == nil {
-			predicate = UndefinedValue
-		}
+		predicate := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1023,11 +993,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var findIndex BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		predicate := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if predicate == nil {
-			predicate = UndefinedValue
-		}
+		predicate := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1044,11 +1011,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var findLast BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		predicate := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if predicate == nil {
-			predicate = UndefinedValue
-		}
+		predicate := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1065,11 +1029,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var findLastIndex BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		predicate := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if predicate == nil {
-			predicate = UndefinedValue
-		}
+		predicate := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1086,11 +1047,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var lastIndexOf BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		searchElement := pkg.SliceSafeGet(args, 0)
-		fromIndex := pkg.SliceSafeGet(args, 1)
-		if searchElement == nil {
-			searchElement = UndefinedValue
-		}
+		searchElement := argumentAt(args, 0)
+		fromIndex := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1160,14 +1118,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var every BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1206,14 +1158,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var some BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1384,14 +1330,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var filter BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1436,12 +1376,9 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var reduce BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
 		hasInitialValue := len(args) > 1
-		initialValue := pkg.SliceSafeGet(args, 1)
+		initialValue := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1495,12 +1432,9 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var reduceRight BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		callbackFn := pkg.SliceSafeGet(args, 0)
-		if callbackFn == nil {
-			callbackFn = UndefinedValue
-		}
+		callbackFn := argumentAt(args, 0)
 		hasInitialValue := len(args) > 1
-		initialValue := pkg.SliceSafeGet(args, 1)
+		initialValue := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1635,14 +1569,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 		if isAbrupt {
 			return rt
 		}
-		start := pkg.SliceSafeGet(args, 0)
-		end := pkg.SliceSafeGet(args, 1)
-		if start == nil {
-			start = UndefinedValue
-		}
-		if end == nil {
-			end = UndefinedValue
-		}
+		start := argumentAt(args, 0)
+		end := argumentAt(args, 1)
 
 		relativeStart, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, start), co)
 		if isAbrupt {
@@ -1702,18 +1630,9 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var fill BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		value := pkg.SliceSafeGet(args, 0)
-		start := pkg.SliceSafeGet(args, 1)
-		end := pkg.SliceSafeGet(args, 2)
-		if value == nil {
-			value = UndefinedValue
-		}
-		if start == nil {
-			start = UndefinedValue
-		}
-		if end == nil {
-			end = UndefinedValue
-		}
+		value := argumentAt(args, 0)
+		start := argumentAt(args, 1)
+		end := argumentAt(args, 2)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1950,10 +1869,7 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var sort BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		compareFn := pkg.SliceSafeGet(args, 0)
-		if compareFn == nil {
-			compareFn = UndefinedValue
-		}
+		compareFn := argumentAt(args, 0)
 		if compareFn != UndefinedValue && !IsCallable(compareFn) {
 			return co.ThrowTypeError(agent, "sort comparator is not callable")
 		}
@@ -1992,10 +1908,7 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var toSorted BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		compareFn := pkg.SliceSafeGet(args, 0)
-		if compareFn == nil {
-			compareFn = UndefinedValue
-		}
+		compareFn := argumentAt(args, 0)
 		if compareFn != UndefinedValue && !IsCallable(compareFn) {
 			return co.ThrowTypeError(agent, "toSorted comparator is not callable")
 		}
@@ -2026,10 +1939,7 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var flat BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		depth := pkg.SliceSafeGet(args, 0)
-		if depth == nil {
-			depth = UndefinedValue
-		}
+		depth := argumentAt(args, 0)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -2059,14 +1969,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var flatMap BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		mapperFunction := pkg.SliceSafeGet(args, 0)
-		thisArg := pkg.SliceSafeGet(args, 1)
-		if mapperFunction == nil {
-			mapperFunction = UndefinedValue
-		}
-		if thisArg == nil {
-			thisArg = UndefinedValue
-		}
+		mapperFunction := argumentAt(args, 0)
+		thisArg := argumentAt(args, 1)
 		o, isAbrupt, rt := ReturnIfAbrupt(this.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -2088,8 +1992,8 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 	}
 	var splice BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		start := pkg.SliceSafeGet(args, 0)
-		deleteCount := pkg.SliceSafeGet(args, 1)
+		start := argumentAt(args, 0)
+		deleteCount := argumentAt(args, 1)
 		var items []Value
 		if len(args) > 2 {
 			items = args[2:]
@@ -2104,7 +2008,7 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 		}
 
 		var relativeStart JSInt = 0
-		if start != nil {
+		if len(args) > 0 {
 			_relativeStart, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, start), co)
 			if isAbrupt {
 				return rt
@@ -2121,9 +2025,9 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 		}
 		itemCount := JSInt(len(items))
 		var actualDeleteCount JSInt
-		if start == nil {
+		if len(args) == 0 {
 			actualDeleteCount = 0
-		} else if deleteCount == nil {
+		} else if len(args) == 1 {
 			actualDeleteCount = length - actualStart
 		} else {
 			_actualDeleteCount, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, deleteCount), co)
@@ -2222,7 +2126,7 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 		}
 
 		var relativeStart JSInt = 0
-		if start != nil {
+		if len(args) > 0 {
 			_relativeStart, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, start), co)
 			if isAbrupt {
 				return rt
@@ -2239,16 +2143,16 @@ func NewArrayPrototype(realm *Realm) ObjectType {
 		}
 		insertCount := JSInt(len(items))
 		var actualSkipCount JSInt
-		if start == nil {
+		if len(args) == 0 {
 			actualSkipCount = 0
-		} else if skipCount == nil {
+		} else if len(args) == 1 {
 			actualSkipCount = length - actualStart
 		} else {
 			sc, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, skipCount), co)
 			if isAbrupt {
 				return rt
 			}
-			actualSkipCount = lo.Clamp(sc, 0, length-actualStart)
+			actualSkipCount = clamp(sc, 0, length-actualStart)
 		}
 
 		newLen := length + insertCount - actualSkipCount
@@ -2545,8 +2449,6 @@ func FlattenIntoArray(
 	}
 	return targetIndex
 }
-
-// MARK: - Internal
 
 func (a *ArrayObject) String() string {
 	s := "ArrayObject ["

@@ -50,7 +50,7 @@ Use Coldmoon's machine-readable flags instead of scraping text output or guessin
    ./bin/coldmoon migrate --json --check --strict --fail-on-diff src/
    ./bin/coldmoon migrate --input-type script legacy.js -o legacy.cm.js
    ```
-   Use `--loose-equality strict --typeof-null native` to skip compatibility helpers when you want native Coldmoon semantics.
+   Use `--loose-equality strict` to skip loose-equality compatibility helpers when you want native strict equality semantics.
 
 6. **Consult the language profile reference** when adapting standard JS/TS code for Coldmoon:
    - [language-profile.md](references/language-profile.md)

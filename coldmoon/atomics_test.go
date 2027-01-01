@@ -24,6 +24,25 @@ func TestAtomicsWaitIsReleasedByNotify(t *testing.T) {
 		t.Fatal("initialize Int32Array over SharedArrayBuffer")
 	}
 
+	location := atomicWaitLocation{block: typedArray.ViewedArrayBuffer.Data(), byteIndex: 0}
+	queued := make(chan struct{}, 1)
+	atomicsWaiters.Lock()
+	prevHook := atomicsWaiters.onWaiterQueued
+	atomicsWaiters.onWaiterQueued = func(loc atomicWaitLocation) {
+		if loc == location {
+			select {
+			case queued <- struct{}{}:
+			default:
+			}
+		}
+	}
+	atomicsWaiters.Unlock()
+	defer func() {
+		atomicsWaiters.Lock()
+		atomicsWaiters.onWaiterQueued = prevHook
+		atomicsWaiters.Unlock()
+	}()
+
 	result := make(chan CompletionValue, 1)
 	go func() {
 		result <- atomicWaitOperation(
@@ -35,19 +54,10 @@ func TestAtomicsWaitIsReleasedByNotify(t *testing.T) {
 		)
 	}()
 
-	location := atomicWaitLocation{block: typedArray.ViewedArrayBuffer.Data(), byteIndex: 0}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		atomicsWaiters.Lock()
-		waiting := len(atomicsWaiters.queues[location]) == 1
-		atomicsWaiters.Unlock()
-		if waiting {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("Atomics.wait did not enter its waiter queue")
-		}
-		time.Sleep(time.Millisecond)
+	select {
+	case <-queued:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Atomics.wait did not enter its waiter queue")
 	}
 
 	notified := atomicNotifyOperation(

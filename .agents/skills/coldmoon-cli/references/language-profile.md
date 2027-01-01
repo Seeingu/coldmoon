@@ -33,7 +33,7 @@ Usable as ordinary identifiers outside their syntactic positions:
 ## Runtime Divergences
 
 - Always strict mode (no sloppy mode, no duplicate parameters).
-- `typeof null === "null"`.
+- `typeof null === "object"` (matches standard JS/TS).
 - Global `undefined`, `NaN`, and `Infinity` are non-writable and non-configurable.
 
 ## TypeScript Profile (Zero-Config Strict)

@@ -2,8 +2,7 @@ package coldmoon
 
 import (
 	"reflect"
-
-	lo "github.com/samber/lo"
+	"slices"
 )
 
 type VM struct {
@@ -631,7 +630,7 @@ func LoopContinues(result CompletionValue, labelSet LabelSet) bool {
 // other abrupts propagate unchanged so enclosing statements absorb them.
 func loopResult(result CompletionValue, V Value, labelSet LabelSet) CompletionValue {
 	if result.t == CompletionTypeBreak &&
-		(result.target == "" || lo.Contains(labelSet, result.target)) {
+		(result.target == "" || slices.Contains(labelSet, result.target)) {
 		return V.ToCompletion()
 	}
 	return UpdateEmpty(result, V)

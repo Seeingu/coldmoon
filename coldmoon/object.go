@@ -2,9 +2,7 @@ package coldmoon
 
 import (
 	"fmt"
-
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
+	"slices"
 )
 
 type IntegrityLevel int
@@ -79,8 +77,6 @@ func NewObjectV2(agent *Agent, prototype ObjectType, typeName string, additional
 	return o
 }
 
-var EmptyObject = &Object{}
-
 func (o *Object) Prototype() ObjectType {
 	return o.data.prototype
 }
@@ -141,24 +137,24 @@ func (o *Object) baseObject() *Object {
 
 func (o *Object) IsOrdinary() bool {
 	methods := o.internalMethods()
-	usesOrdinaryEssentialMethods := pkg.FuncEqual(methods.GetPrototypeOf, InternalGetPrototypeOf) &&
-		pkg.FuncEqual(methods.SetPrototypeOf, InternalSetPrototypeOf) &&
-		pkg.FuncEqual(methods.IsExtensible, InternalIsExtensible) &&
-		pkg.FuncEqual(methods.PreventExtensions, InternalPreventExtensions) &&
-		pkg.FuncEqual(methods.GetOwnProperty, InternalGetOwnProperty) &&
-		pkg.FuncEqual(methods.DefineOwnProperty, InternalDefineOwnProperty) &&
-		pkg.FuncEqual(methods.HasProperty, InternalHasProperty) &&
-		pkg.FuncEqual(methods.Get, InternalGet) &&
-		pkg.FuncEqual(methods.Set, InternalSet) &&
-		pkg.FuncEqual(methods.Delete, InternalDelete) &&
-		pkg.FuncEqual(methods.OwnPropertyKeys, InternalOwnPropertyKeys)
+	usesOrdinaryEssentialMethods := funcEqual(methods.GetPrototypeOf, InternalGetPrototypeOf) &&
+		funcEqual(methods.SetPrototypeOf, InternalSetPrototypeOf) &&
+		funcEqual(methods.IsExtensible, InternalIsExtensible) &&
+		funcEqual(methods.PreventExtensions, InternalPreventExtensions) &&
+		funcEqual(methods.GetOwnProperty, InternalGetOwnProperty) &&
+		funcEqual(methods.DefineOwnProperty, InternalDefineOwnProperty) &&
+		funcEqual(methods.HasProperty, InternalHasProperty) &&
+		funcEqual(methods.Get, InternalGet) &&
+		funcEqual(methods.Set, InternalSet) &&
+		funcEqual(methods.Delete, InternalDelete) &&
+		funcEqual(methods.OwnPropertyKeys, InternalOwnPropertyKeys)
 	if !usesOrdinaryEssentialMethods {
 		return false
 	}
 
 	if _, isECMAScriptFunction := o.Ref().(*ECMAScriptFunction); isECMAScriptFunction {
 		return methods.Call != nil &&
-			(methods.Construct == nil || pkg.FuncEqual(methods.Construct, ECMAScriptFunctionConstruct))
+			(methods.Construct == nil || funcEqual(methods.Construct, ECMAScriptFunctionConstruct))
 	}
 
 	return methods.Call == nil && methods.Construct == nil
@@ -494,7 +490,6 @@ func (o *Object) ToCompletion() (co Completion[ObjectType]) {
 	return
 }
 
-// MARK: - 7.3.23
 type objectOwnPropertiesKind int
 
 const (
@@ -547,7 +542,7 @@ func (o *Object) CopyDataProperties(source Value, excludedItems []PropertyKey) {
 
 	for _, key := range keys {
 		excluded := false
-		if lo.Contains(excludedItems, key) {
+		if slices.Contains(excludedItems, key) {
 			excluded = true
 		}
 		if !excluded {
@@ -575,8 +570,6 @@ func (o *Object) PrivateFieldAdd(privateName PrivateName, value Value) {
 		Value: value,
 	}
 }
-
-// MARK: - DefineField
 
 func (o *Object) DefineField(field *ClassFieldDefinition) {
 	fieldName := field.Name
@@ -673,8 +666,6 @@ func (o *Object) PrivateSet(privateName PrivateName, value Value) (co Completion
 	}
 }
 
-// MARK: - InitializeInstanceElements
-
 func (o *Object) InitializeInstanceElements(constructor ObjectType) {
 	methods := constructor.(InternalSlotPrivateMethods).PrivateMethods()
 	for _, method := range methods {
@@ -686,8 +677,6 @@ func (o *Object) InitializeInstanceElements(constructor ObjectType) {
 		o.DefineField(field)
 	}
 }
-
-// MARK: - Object Constructor
 
 // 20.1.1
 func NewObjectConstructor(realm *Realm) ObjectType {
@@ -727,13 +716,7 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 		},
 	)
 
-	argument := func(arguments []Value, index int) Value {
-		value := pkg.SliceSafeGet(arguments, index)
-		if value == nil {
-			return UndefinedValue
-		}
-		return value
-	}
+	argument := argumentAt
 
 	var create BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
@@ -763,14 +746,8 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 
 	var defineProperties BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		o := pkg.SliceSafeGet(arguments, 0)
-		properties := pkg.SliceSafeGet(arguments, 1)
-		if o == nil {
-			o = UndefinedValue
-		}
-		if properties == nil {
-			properties = UndefinedValue
-		}
+		o := argumentAt(arguments, 0)
+		properties := argumentAt(arguments, 1)
 		if !o.IsObject() {
 			return co.ThrowTypeError(agent, "is not an object")
 		}
@@ -783,18 +760,9 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 
 	defineProperty := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		o := pkg.SliceSafeGet(arguments, 0)
-		property := pkg.SliceSafeGet(arguments, 1)
-		attributes := pkg.SliceSafeGet(arguments, 2)
-		if o == nil {
-			o = UndefinedValue
-		}
-		if property == nil {
-			property = UndefinedValue
-		}
-		if attributes == nil {
-			attributes = UndefinedValue
-		}
+		o := argumentAt(arguments, 0)
+		property := argumentAt(arguments, 1)
+		attributes := argumentAt(arguments, 2)
 		if !o.IsObject() {
 			return co.ThrowTypeError(agent, "is not an object")
 		}
@@ -1038,10 +1006,7 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 	}
 	var assign BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		target := pkg.SliceSafeGet(args, 0)
-		if target == nil {
-			target = UndefinedValue
-		}
+		target := argumentAt(args, 0)
 		to, isAbrupt, rt := ReturnIfAbrupt(target.ToObject(agent), co)
 		if isAbrupt {
 			return rt
@@ -1082,13 +1047,12 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 			return rt
 		}
 		keys := obj.internalMethods().OwnPropertyKeys(obj)
-		keyNames := lo.Filter(keys, func(key PropertyKey, _ int) bool {
-			_, ok := key.(SymbolPropertyKey)
-			return !ok
-		})
-		keyValues := lo.Map(keyNames, func(key PropertyKey, _ int) Value {
-			return key.ToValue()
-		})
+		keyValues := make([]Value, 0, len(keys))
+		for _, key := range keys {
+			if _, ok := key.(SymbolPropertyKey); !ok {
+				keyValues = append(keyValues, key.ToValue())
+			}
+		}
 		return CreateArrayFromList(agent, keyValues).ToValue()
 	}
 	var getOwnPropertySymbols BehaviorFn = func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -1099,13 +1063,12 @@ func NewObjectConstructor(realm *Realm) ObjectType {
 			return rt
 		}
 		keys := obj.internalMethods().OwnPropertyKeys(obj)
-		symbols := lo.Filter(keys, func(key PropertyKey, _ int) bool {
-			_, ok := key.(SymbolPropertyKey)
-			return ok
-		})
-		symbolValues := lo.Map(symbols, func(key PropertyKey, _ int) Value {
-			return key.ToValue()
-		})
+		symbolValues := make([]Value, 0, len(keys))
+		for _, key := range keys {
+			if _, ok := key.(SymbolPropertyKey); ok {
+				symbolValues = append(symbolValues, key.ToValue())
+			}
+		}
 		return (CreateArrayFromList(agent, symbolValues)).ToValue()
 	}
 	fromEntries := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -1251,10 +1214,7 @@ func NewObjectPrototypeWithObject(realm *Realm, object ObjectType) ObjectType {
 		return NewBooleanValue(ObjectHasOwnProperty(o, p))
 	}
 	isPrototypeOf := func(this Value, args []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		v := pkg.SliceSafeGet(args, 0)
-		if v == nil {
-			v = UndefinedValue
-		}
+		v := argumentAt(args, 0)
 		var co CompletionValue
 		if !v.IsObject() {
 			return NewBooleanValue(false)
@@ -1371,8 +1331,6 @@ func objectDefineProperties(agent *Agent, object ObjectType, properties Value) (
 	return
 }
 
-// MARK: - FindViaPredicate
-
 type direction int
 
 const (
@@ -1453,8 +1411,6 @@ func (o *Object) FindViaPredicate(
 func SameObject(o1, o2 ObjectType) bool {
 	return o1 == o2
 }
-
-// MARK: - Internal
 
 func (o *Object) String() string {
 	var sb string = "keys: "

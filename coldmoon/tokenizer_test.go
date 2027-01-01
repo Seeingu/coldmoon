@@ -35,13 +35,16 @@ func TestReservedKeywordSetMatchesModernizedProfile(t *testing.T) {
 		"while",
 	}
 
-	got := make([]string, 0, len(keywordsMap))
-	for kw := range keywordsMap {
-		got = append(got, kw)
+	got := ReservedKeywords()
+	if len(keywordsMap) != len(want) || !slices.Equal(got, want) {
+		t.Fatalf("reserved keywords (%d, map=%d) = %v, want (%d) %v", len(got), len(keywordsMap), got, len(want), want)
 	}
-	slices.Sort(got)
-
-	if !slices.Equal(got, want) {
-		t.Fatalf("reserved keywords (%d) = %v, want (%d) %v", len(got), got, len(want), want)
+	for i, kw := range got {
+		if _, ok := keywordsMap[kw]; !ok {
+			t.Fatalf("keyword %q missing from keywordsMap", kw)
+		}
+		if i > 0 && got[i-1] >= kw {
+			t.Fatalf("ReservedKeywords not strictly sorted/unique at index %d: %q >= %q", i, got[i-1], kw)
+		}
 	}
 }

@@ -25,8 +25,6 @@ func canBeHeldWeakly(agent *Agent, v Value) (*Object, *SymbolValue, bool) {
 	return nil, nil, false
 }
 
-// MARK: - WeakMap
-
 type WeakMapObject struct {
 	*Object
 	objects map[weak.Pointer[Object]]Value
@@ -201,8 +199,6 @@ func NewWeakMapPrototype(realm *Realm) ObjectType {
 	return object
 }
 
-// MARK: - WeakSet
-
 type WeakSetObject struct {
 	*Object
 	objects map[weak.Pointer[Object]]struct{}
@@ -365,8 +361,6 @@ func NewWeakSetPrototype(realm *Realm) ObjectType {
 	object.defineToStringTag("WeakSet")
 	return object
 }
-
-// MARK: - WeakRef
 
 type WeakRefObject struct {
 	*Object

@@ -1,8 +1,6 @@
 package coldmoon
 
-import (
-	"github.com/samber/lo"
-)
+import "slices"
 
 type ProxyObject struct {
 	*Object
@@ -456,7 +454,7 @@ func NewProxyObject(agent *Agent, target, handler Value) *ProxyObject {
 			uncheckedResultKeys = append(uncheckedResultKeys, key)
 		}
 		for _, key := range targetNonConfigurableKeys {
-			index := lo.IndexOf(uncheckedResultKeys, key)
+			index := slices.Index(uncheckedResultKeys, key)
 			if index == -1 {
 				panic("TypeError")
 			}
@@ -467,7 +465,7 @@ func NewProxyObject(agent *Agent, target, handler Value) *ProxyObject {
 			return trapResult
 		}
 		for _, key := range targetConfigurableKeys {
-			index := lo.IndexOf(uncheckedResultKeys, key)
+			index := slices.Index(uncheckedResultKeys, key)
 			if index == -1 {
 				panic("TypeError")
 			}

@@ -559,7 +559,6 @@ func buildDescribeDocument(version string) describeDocument {
 					{Long: "--no-verify", Description: "Skip post-migration Coldmoon syntax verification."},
 					{Long: "--input-type", Arg: "<type>", Values: []string{"script", "module"}, Description: "Verify migrated output as script or module."},
 					{Long: "--loose-equality", Arg: "<mode>", Values: []string{"helper", "strict"}, Description: "Lower == and != via an ECMAScript helper (default) or directly to === / !==."},
-					{Long: "--typeof-null", Arg: "<mode>", Values: []string{"compat", "native"}, Description: "Accepted for compatibility (Coldmoon now natively matches standard JS typeof null === \"object\")."},
 					{Long: "--json", Description: "Emit structured JSON output (mode: \"migrate\") to stdout."},
 					{Short: "-h", Long: "--help", Description: "Show migrate subcommand usage."},
 				},

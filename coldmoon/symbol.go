@@ -1,9 +1,5 @@
 package coldmoon
 
-import "github.com/Seeingu/coldmoon/pkg"
-
-// MARK: - SymbolObject
-
 type SymbolObject struct {
 	*Object
 	Data *SymbolValue
@@ -23,13 +19,13 @@ func NewSymbolConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		description := pkg.SliceSafeGet(argumentsList, 0)
+		description := argumentAt(argumentsList, 0)
 		if newTarget != nil {
 			return co.ThrowTypeError(agent, "Symbol is not a constructor")
 		}
 
 		var descriptionString string
-		hasDescription := description != nil && description != UndefinedValue
+		hasDescription := description != UndefinedValue
 		if hasDescription {
 			descriptionString = description.String()
 		}
@@ -140,7 +136,7 @@ func NewSymbolConstructor(realm *Realm) ObjectType {
 	}
 	var keyFor BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		symbol := pkg.SliceSafeGet(arguments, 0)
+		symbol := argumentAt(arguments, 0)
 		s, ok := symbol.(*SymbolValue)
 		if !ok {
 			return co.ThrowTypeError(agent, "Symbol.keyFor requires a Symbol")

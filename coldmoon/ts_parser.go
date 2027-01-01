@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-// MARK: - Scope Helpers
-
 func (p *Parser) pushTSScope() *tsScopeDecls {
 	if !p.allowTypes {
 		return nil
@@ -64,8 +62,6 @@ func (p *Parser) markFailedTypeArgs(offset int) {
 	}
 	p.failedTypeArgOffsets[offset] = struct{}{}
 }
-
-// MARK: - TypeScript Lookahead Helpers
 
 func (p *Parser) isTSIdentifierNameToken(tok Token) bool {
 	if tok.Type == TIdentifier {
@@ -208,8 +204,6 @@ func (p *Parser) isInlineTypeSpecifierModifier() bool {
 	}
 	return p.isTSIdentifierNameToken(next) || next.Type == TString
 }
-
-// MARK: - Top-Level & Block TypeScript Declarations
 
 func (p *Parser) parseTSTypeAliasDeclaration(exported bool) {
 	start := p.tokenizer.CurrentStartIndex()
@@ -639,8 +633,6 @@ func (p *Parser) parseTSFunctionSignatureRest(name string, isAsync, isGenerator,
 	}
 }
 
-// MARK: - Class Modifiers & Heritage
-
 type tsClassMemberModifiers struct {
 	accessibility tsAccessibility
 	hasAccess     bool
@@ -748,8 +740,6 @@ func (p *Parser) parseTSIndexSignatureBody() (indexName string, indexType tsType
 	valueType = p.parseTSType()
 	return
 }
-
-// MARK: - TypeScript Parameters & Bindings
 
 func (p *Parser) formalParametersTS(isConstructor bool) (*FormalParameters, []*tsParamMeta, tsTypeNode) {
 	var items []FormalParametersItem
@@ -889,8 +879,6 @@ func (p *Parser) bindingElementTS() (b *BindingElement, meta *tsParamMeta, ok bo
 	}, true
 }
 
-// MARK: - Generic Call / Instantiation Disambiguation
-
 // tryParseGenericCallOrInstantiation speculatively parses `<TypeArguments>`
 // after a primary/member/call expression. It commits when followed by `(`,
 // template literal, or a TS 4.7 instantiation boundary, and rolls back (caching
@@ -1007,8 +995,6 @@ func (p *Parser) isValidInstantiationFollowToken(tok Token) bool {
 		return false
 	}
 }
-
-// MARK: - TypeScript Type Grammar (Never calls commitSpeculation!)
 
 func (p *Parser) parseTSType() tsTypeNode {
 	return p.parseTSTypeWithOptions(false)
@@ -1879,8 +1865,6 @@ func (p *Parser) parseTSMemberNameString() (string, bool) {
 	}
 }
 
-// MARK: - Type Parameters & Type Arguments
-
 func (p *Parser) parseTSTypeParameters() []*tsTypeParamDecl {
 	p.tokenizer.MustMatch(TLessThan)
 	var params []*tsTypeParamDecl
@@ -1966,8 +1950,6 @@ func (p *Parser) parseTSTypeArguments() []tsTypeNode {
 	}
 	return args
 }
-
-// MARK: - Helper to Inspect PropertyName String
 
 func propertyNameDisplay(prop PropertyName) string {
 	switch p := prop.(type) {

@@ -28,7 +28,6 @@ Options:
       --no-verify               Skip post-migration Coldmoon syntax verification
       --input-type <type>       Verify output as script or module
       --loose-equality <mode>   How to lower == and !=: helper (default) or strict
-      --typeof-null <mode>      How to handle typeof null: compat (default) or native
       --json                    Emit structured JSON output to stdout
   -h, --help                    Show this help
 `
@@ -42,7 +41,6 @@ type migrateOptions struct {
 	noVerify      bool
 	inputType     string
 	looseEquality migrate.LooseEqualityMode
-	typeofNull    migrate.TypeofNullMode
 	jsonOutput    bool
 	showHelp      bool
 	target        string
@@ -85,7 +83,6 @@ func isMigrateCommand(args []string) bool {
 func parseMigrateArgs(args []string) (migrateOptions, error) {
 	opts := migrateOptions{
 		looseEquality: migrate.LooseEqualityHelper,
-		typeofNull:    migrate.TypeofNullCompat,
 	}
 	if len(args) > 0 && args[0] == "--json" {
 		opts.jsonOutput = true
@@ -144,18 +141,6 @@ func parseMigrateArgs(args []string) (migrateOptions, error) {
 			}
 		case strings.HasPrefix(arg, "--loose-equality="):
 			if err := setMigrateLooseEq(&opts, strings.TrimPrefix(arg, "--loose-equality=")); err != nil {
-				return migrateOptions{}, err
-			}
-		case arg == "--typeof-null":
-			if i+1 >= len(args) {
-				return migrateOptions{}, &usageError{message: "--typeof-null requires a value"}
-			}
-			i++
-			if err := setMigrateTypeofNull(&opts, args[i]); err != nil {
-				return migrateOptions{}, err
-			}
-		case strings.HasPrefix(arg, "--typeof-null="):
-			if err := setMigrateTypeofNull(&opts, strings.TrimPrefix(arg, "--typeof-null=")); err != nil {
 				return migrateOptions{}, err
 			}
 		case arg == "-":
@@ -218,14 +203,6 @@ func setMigrateLooseEq(opts *migrateOptions, v string) error {
 		return &usageError{message: `--loose-equality must be "helper" or "strict"`}
 	}
 	opts.looseEquality = migrate.LooseEqualityMode(v)
-	return nil
-}
-
-func setMigrateTypeofNull(opts *migrateOptions, v string) error {
-	if v != string(migrate.TypeofNullCompat) && v != string(migrate.TypeofNullNative) {
-		return &usageError{message: `--typeof-null must be "compat" or "native"`}
-	}
-	opts.typeofNull = migrate.TypeofNullMode(v)
 	return nil
 }
 
@@ -619,7 +596,6 @@ func migrateAndVerifyOne(name, text string, kind coldmoon.SourceKind, opts migra
 	res, err := migrate.Migrate(text, migrate.Options{
 		SourceName:    name,
 		LooseEquality: opts.looseEquality,
-		TypeofNull:    opts.typeofNull,
 		Module:        kind == coldmoon.SourceModule,
 	})
 	if err != nil {

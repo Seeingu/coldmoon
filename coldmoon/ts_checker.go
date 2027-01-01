@@ -171,8 +171,6 @@ func checkTypeScriptModuleAll(source Source, mod *SourceTextModule, realm *Realm
 	return checker.diagnostics
 }
 
-// MARK: - Module Checking & Cross-Module Resolution
-
 func (c *tsChecker) checkModuleBody(mod *Module, env *tsTypeEnv) *tsModuleExports {
 	exports := c.currentExportMap
 	if exports == nil {
@@ -736,8 +734,6 @@ func (c *tsChecker) resolveImportedModuleExports(specifier string, span tsSpan, 
 	}
 	return exports
 }
-
-// MARK: - Scope Hoisting & Statement Checking
 
 func (c *tsChecker) scopeDeclsOf(owner any) *tsScopeDecls {
 	if c.info == nil || owner == nil {
@@ -1886,8 +1882,6 @@ func (c *tsChecker) checkReturnStatement(ret *ReturnStatement, env *tsTypeEnv) {
 	ctx.inferredReturn = append(ctx.inferredReturn, valType)
 }
 
-// MARK: - Functions & Arrows
-
 func (c *tsChecker) buildSignatureFromParsed(sig *tsFunctionSignature, env *tsTypeEnv) *tsSignature {
 	sigEnv := env
 	var tps []*tsTypeParam
@@ -2254,8 +2248,6 @@ func tsTypeToIRType(t tsType) IRType {
 	}
 	return IRTypeAny
 }
-
-// MARK: - Class Checking
 
 func (c *tsChecker) preRegisterClass(cls *ClassDeclaration, env *tsTypeEnv) {
 	name := string(cls.IdentifierName)
@@ -2814,8 +2806,6 @@ func extractMethodParts(def *MethodDefinition) (*FormalParameters, *FunctionBody
 		return nil, nil, false, false
 	}
 }
-
-// MARK: - Expression Checking
 
 func (c *tsChecker) checkExpression(expr Expression, env *tsTypeEnv, expected tsType) tsType {
 	if expr == nil {
@@ -3848,8 +3838,6 @@ func (c *tsChecker) bindExplicitTypeArgs(typeParams []*tsTypeParam, args []tsTyp
 	return subst
 }
 
-// MARK: - Operators, Assignments, Excess Properties
-
 func (c *tsChecker) checkUnaryExpression(u *UnaryExpression, env *tsTypeEnv) tsType {
 	opT := c.checkExpression(u.Operand, env, nil)
 	switch u.Operator {
@@ -4091,8 +4079,6 @@ func hasExcessProps(srcObj, dstObj *tsObject) bool {
 	}
 	return false
 }
-
-// MARK: - Type Node Resolution (Full TS Type-Level Evaluator)
 
 func (c *tsChecker) makeTypeParams(decls []*tsTypeParamDecl, env *tsTypeEnv) []*tsTypeParam {
 	params := make([]*tsTypeParam, len(decls))

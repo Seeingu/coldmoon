@@ -2,8 +2,6 @@ package coldmoon
 
 import (
 	"sync/atomic"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type SharedArrayBufferObject struct {
@@ -61,10 +59,7 @@ func NewSharedArrayBufferConstructor(realm *Realm) ObjectType {
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
 		length := argumentAt(argumentsList, 0)
-		options := pkg.SliceSafeGet(argumentsList, 1)
-		if options == nil {
-			options = UndefinedValue
-		}
+		options := argumentAt(argumentsList, 1)
 		if newTarget == nil {
 			return agent.ThrowTypeError("newTarget is nil in SharedArrayBuffer")
 		}
@@ -143,8 +138,6 @@ func NewSharedArrayBufferPrototype(realm *Realm) ObjectType {
 	object.defineToStringTag("SharedArrayBuffer")
 	return object
 }
-
-// MARK: - Internal
 
 func sharedArrayBufferGrow(agent *Agent, this Value, newLength Value) (co CompletionValue) {
 	O := RequireInternalSlot[*SharedArrayBufferObject](this)

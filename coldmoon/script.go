@@ -57,9 +57,6 @@ func parseScript(sourceText string, realm *Realm, hostDefined *HostDefined, cont
 		LoadedModules:  make(map[string]ModuleRecord),
 	}
 
-	if Debug.PrintAST {
-		fmt.Println("AST: ", s.ECMAScriptCode.String())
-	}
 	return s
 }
 

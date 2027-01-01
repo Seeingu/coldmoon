@@ -1,9 +1,5 @@
 package coldmoon
 
-import "github.com/Seeingu/coldmoon/pkg"
-
-// MARK: - PromiseState
-
 type PromiseState int
 
 const (
@@ -73,8 +69,6 @@ func executorClosure(agent *Agent, thisArgument Value, argumentsList []Value, ne
 	return UndefinedValue
 }
 
-// MARK: - PromiseReaction
-
 type PromiseReactionType int
 
 const (
@@ -88,8 +82,6 @@ type PromiseReaction struct {
 	Handler    *JobCallback
 }
 
-// MARK: - Job
-
 type JobCallback struct {
 	Callback    ObjectType
 	HostDefined *HostDefined
@@ -98,8 +90,6 @@ type JobCallback struct {
 type RemainingElements struct {
 	Value int
 }
-
-// MARK: - PromiseObject
 
 type PromiseObject struct {
 	*Object
@@ -138,10 +128,7 @@ func NewPromisePrototype(realm *Realm) ObjectType {
 func promiseThen(agent *Agent, this Value, arguments []Value, newTarget ObjectType) Value {
 	realm := agent.CurrentRealm()
 	onFulfilled := argumentAt(arguments, 0)
-	onRejected := pkg.SliceSafeGet(arguments, 1)
-	if onRejected == nil {
-		onRejected = UndefinedValue
-	}
+	onRejected := argumentAt(arguments, 1)
 	promise := this
 	if !promise.IsPromise() {
 		return agent.ThrowTypeError("Promise.prototype.then called on incompatible receiver")

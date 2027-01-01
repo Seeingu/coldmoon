@@ -19,7 +19,7 @@ Coldmoon tracks compatibility across four independent, reproducible layers rathe
 Tests `internal/migrate` and `coldmoon migrate` on representative legacy JS constructs:
 
 - `01_var_hoisting_and_closures.js` — `var` hoisting, redeclarations, loop scope, function hoisting
-- `02_equality_and_typeof_null.js` — `==`/`!=` coercion helper specialization and `typeof null` compat mode
+- `02_equality_and_typeof_null.js` — `==`/`!=` coercion helper specialization and native `typeof null === "object"` semantics
 - `03_operators_and_loops.js` — `delete`, `in`, `for...in`, `do...while`, `void`, `debugger`, `{ __proto__ }`
 - `04_arguments_and_rest.js` — `arguments`, `.length`, arrow lexical `arguments`
 - `05_unsupported_warnings.js` — non-lowerable `with`, `eval`, unqualified `delete`, dynamic `Function(...)` verified under `coldmoon migrate --check --strict --json`

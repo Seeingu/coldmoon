@@ -238,7 +238,7 @@ async function asyncFlow() {
 }
 asyncFlow();
 `)
-	Evaluate(`
+	evalInRealm(t, realm, `
 assertEqual(results.sum, 3);
 assertEqual(results.pair[0], 3);
 assertEqual(results.pair[1], 4);
@@ -252,7 +252,7 @@ assertEqual(results.asyncMethod, 8);
 assertEqual(results.streamed.length, 2);
 assertEqual(results.streamed[0], 9);
 assertEqual(results.streamed[1], 10);
-`, realm)
+`)
 
 	testSource(t, `
 function* genFlow() {

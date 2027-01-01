@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +8,17 @@ import (
 	. "github.com/Seeingu/coldmoon/coldmoon"
 	cr "github.com/Seeingu/coldmoon/runtime"
 )
+
+func evalInRealm(t *testing.T, realm *Realm, source string) {
+	t.Helper()
+	if _, err := EvaluateSource(Source{
+		Text: source,
+		Name: t.Name() + ".js",
+		Kind: SourceScript,
+	}, realm); err != nil {
+		t.Fatalf("evaluate %s failed: %v", t.Name(), err)
+	}
+}
 
 func testSource(t *testing.T, source string) {
 	t.Helper()
@@ -67,14 +77,5 @@ func testModule(t *testing.T, f string) {
 	}
 	if _, err := EvaluateSourceWithModuleIdentity(src, filePath, realm); err != nil {
 		t.Fatalf("evaluate module %s failed: %v", f, err)
-	}
-}
-
-func testNewSources(t *testing.T, sourceTexts []string) {
-	t.Helper()
-	for i, sourceText := range sourceTexts {
-		t.Run(fmt.Sprintf("case_%02d", i+1), func(t *testing.T) {
-			testSource(t, sourceText)
-		})
 	}
 }

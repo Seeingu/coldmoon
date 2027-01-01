@@ -1,16 +1,12 @@
 package coldmoon
 
-import (
-	"github.com/Seeingu/coldmoon/pkg"
-)
+import "slices"
 
 type SetObject struct {
 	*Object
 	data            map[string]Value
 	orderedHashKeys []string
 }
-
-// MARK: - Set Value utils
 
 // items is a helper function that returns the values of the set in insertion order.
 func (s *SetObject) items() []Value {
@@ -45,8 +41,11 @@ func (s *SetObject) add(value Value) {
 }
 
 func (s *SetObject) delete(value Value) {
-	s.orderedHashKeys = pkg.SliceDelete(s.orderedHashKeys, value.Hash())
-	delete(s.data, value.Hash())
+	hash := value.Hash()
+	if idx := slices.Index(s.orderedHashKeys, hash); idx >= 0 {
+		s.orderedHashKeys = slices.Delete(s.orderedHashKeys, idx, idx+1)
+	}
+	delete(s.data, hash)
 }
 
 func (s *SetObject) clear() {
@@ -54,14 +53,12 @@ func (s *SetObject) clear() {
 	s.orderedHashKeys = make([]string, 0)
 }
 
-// MARK: - Set
-
 func NewSetConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	// 24.2.1
 	behavior := func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		iterable := pkg.SliceSafeGet(argumentsList, 0)
+		iterable := argumentAt(argumentsList, 0)
 		if newTarget == nil {
 			return co.ThrowTypeError(agent, "Set constructor requires new")
 		}

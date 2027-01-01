@@ -31,7 +31,7 @@ Design reference: [docs/typescript.md](../../../docs/typescript.md).
    - Parsing TS declarations/expressions/types: `coldmoon/ts_parser.go` and hooks in `coldmoon/parser.go`
    - Type representations & subtyping: `coldmoon/ts_types.go`
    - Built-in globals & utility types: `coldmoon/ts_builtins.go`
-   - Control-flow narrowing (including `typeof null === "null"`): `coldmoon/ts_narrowing.go`
+   - Control-flow narrowing (standard `typeof null === "object"`): `coldmoon/ts_narrowing.go`
    - Checking, inference & cyclic modules: `coldmoon/ts_checker.go`
    - Module path fallback: `runtime/moduleLoader.go`
 2. Implement the fix while keeping `SyntaxJS` behavior untouched (verify TS syntax still fails cleanly in JS mode).

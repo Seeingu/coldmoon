@@ -58,9 +58,9 @@ first diagnostic. `SyntaxJS` checks parse only the entry point. `EvaluateSource`
 parses, type-checks `SyntaxTS` sources before execution, links when needed,
 executes, and drains the Agent scheduler before returning. A synchronous source diagnostic takes
 precedence over a later asynchronous language failure, but all remaining work
-still drains; invariant panics remain fatal. The older `ParseScript`,
-`ParseModule`, `Evaluate`, and `EvaluateModule` entry points remain compatibility
-wrappers over the same implementation.
+still drains; invariant panics remain fatal. The older `ParseScript` and
+`ParseModule` entry points remain compatibility wrappers over the same
+implementation.
 
 For module evaluation, a file source uses its containing directory as
 `Source.BaseDir`; inline and stdin sources use the invocation working directory.
@@ -101,8 +101,9 @@ Every `Agent` owns one `Scheduler`. The scheduler is responsible for:
 - recording the first language-level callback failure while remaining work
   drains.
 
-`Evaluate` and `EvaluateModule` run the scheduler before returning. Callers do
-not separately poll an event loop or wait on a `sync.WaitGroup`.
+`EvaluateSource` and `EvaluateSourceWithModuleIdentity` run the scheduler
+before returning. Callers do not separately poll an event loop or wait on a
+`sync.WaitGroup`.
 
 Time is the scheduler's only replaceable seam. Production Agents use
 `RealClock`; tests may construct an Agent with `NewAgentWithClock` to run timers
@@ -304,12 +305,13 @@ merely to satisfy the interface through nil method promotion.
 ## Verification policy
 
 Each deep module has focused contract tests and participates in the ordinary
-package regression and race checks (`make test`, `make race`, and
-`make cli-smoke`). Both GitHub Actions (`.github/workflows/build.yml`) and
-`.githooks/pre-push` (on pushes to `main`) enforce `make verify` (`make vet`,
-`make race`, and `make cli-smoke`), while `make test` provides fast local
-iteration without `-race`. Scheduled read-only maintenance checks (fuzzing,
-benchmarks, and advisory deadcode analysis) live in
+package regression, race, and architectural guard checks (`tests/arch_test.go`,
+`make test`, `make race`, and `make cli-smoke`). Both GitHub Actions
+(`.github/workflows/build.yml`) and `.githooks/pre-push` (on pushes to `main`)
+enforce `make verify` (`make fmt-check`, `make vet`, `make race`, and
+`make cli-smoke`), while `make test` provides fast local iteration without
+`-race`. Scheduled read-only maintenance checks (fuzzing, benchmarks, Node.js
+parity including `TestSubsetOracle`, and advisory deadcode analysis) live in
 `.github/workflows/routines.yml`.
 
 Each module should expose a small interface, keep implementation details local,

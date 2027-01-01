@@ -4,11 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
-
-// MARK: - JSNumber
 
 type JSNumber float64
 
@@ -72,8 +68,6 @@ var (
 	JSNumberNegInf = JSNumber(math.Inf(-1))
 	JSNumberNaN    = JSNumber(math.NaN())
 )
-
-// MARK: - NumberValue
 
 type NumberValue struct {
 	Value
@@ -447,8 +441,6 @@ func (n *NumberValue) IsZero() bool {
 	return n.Data == 0
 }
 
-// MARK: - Number Object
-
 func NewNumberConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -496,7 +488,7 @@ func NewNumberConstructor(realm *Realm) ObjectType {
 	})
 
 	var isFinite BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := pkg.SliceSafeGet(arguments, 0)
+		value := argumentAt(arguments, 0)
 		numberValue, ok := value.(*NumberValue)
 		if !ok {
 			return NewBooleanValue(false)
@@ -507,14 +499,11 @@ func NewNumberConstructor(realm *Realm) ObjectType {
 		return NewBooleanValue(true)
 	}
 	var isInteger BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := pkg.SliceSafeGet(arguments, 0)
-		if value == nil {
-			return NewBooleanValue(false)
-		}
+		value := argumentAt(arguments, 0)
 		return NewBooleanValue(IsIntegralNumber(value))
 	}
 	var isNaN BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := pkg.SliceSafeGet(arguments, 0)
+		value := argumentAt(arguments, 0)
 		numberValue, ok := value.(*NumberValue)
 		if !ok {
 			return NewBooleanValue(false)
@@ -522,9 +511,9 @@ func NewNumberConstructor(realm *Realm) ObjectType {
 		return NewBooleanValue(numberValue.IsNaN())
 	}
 	var isSafeInteger BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		numberValue := pkg.SliceSafeGet(arguments, 0)
+		numberValue := argumentAt(arguments, 0)
 
-		if numberValue != nil && IsIntegralNumber(numberValue) {
+		if IsIntegralNumber(numberValue) {
 			data := numberValue.(*NumberValue).Data
 			if float64(data) <= POW_2_53-1 {
 				return NewBooleanValue(true)
@@ -579,14 +568,14 @@ func NewNumberPrototype(realm *Realm) *NumberObject {
 	agent := realm.Agent
 	var toString BehaviorFn = func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		radix := pkg.SliceSafeGet(arguments, 0)
+		radix := argumentAt(arguments, 0)
 
 		x, isAbrupt, rt := ReturnIfAbrupt(thisNumberValue(agent, this), co)
 		if isAbrupt {
 			return rt
 		}
 		var radixMV JSInt = 10
-		if radix != nil {
+		if radix != UndefinedValue {
 			_radixMV, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, radix), co)
 			if isAbrupt {
 				return rt
@@ -634,7 +623,7 @@ func NewNumberPrototype(realm *Realm) *NumberObject {
 		}
 
 		fractionDigits := JSInt(0)
-		if value := pkg.SliceSafeGet(arguments, 0); value != nil {
+		if value := argumentAt(arguments, 0); value != UndefinedValue {
 			fractionDigits, isAbrupt, rt = ReturnIfAbrupt(ToIntegerOrInfinity(agent, value), co)
 			if isAbrupt {
 				return rt
@@ -665,7 +654,7 @@ func NewNumberPrototype(realm *Realm) *NumberObject {
 
 		fractionDigits := JSInt(-1)
 		hasFractionDigits := false
-		if value := pkg.SliceSafeGet(arguments, 0); value != nil && value != UndefinedValue {
+		if value := argumentAt(arguments, 0); value != UndefinedValue {
 			hasFractionDigits = true
 			fractionDigits, isAbrupt, rt = ReturnIfAbrupt(ToIntegerOrInfinity(agent, value), co)
 			if isAbrupt {
@@ -692,8 +681,8 @@ func NewNumberPrototype(realm *Realm) *NumberObject {
 			return rt
 		}
 
-		precisionValue := pkg.SliceSafeGet(arguments, 0)
-		if precisionValue == nil || precisionValue == UndefinedValue {
+		precisionValue := argumentAt(arguments, 0)
+		if precisionValue == UndefinedValue {
 			return NewStringValue(string(x.ToString()))
 		}
 		precision, isAbrupt, rt := ReturnIfAbrupt(ToIntegerOrInfinity(agent, precisionValue), co)

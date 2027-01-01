@@ -99,8 +99,6 @@ type RuntimeSemanticsDefineMethod interface {
 	DefineMethod(vm *VM, obj ObjectType, proto ObjectType) Completion[*DefineMethodRecord]
 }
 
-// MARK: - Class Related
-
 // 15.7.15
 type RuntimeSemanticsBindingClassDeclarationEvaluation interface {
 	// BindingClassDeclarationEvaluation returns a function object or an abrupt Completion
@@ -141,15 +139,11 @@ type RuntimeSemanticsClassFieldDefinitionEvaluation interface {
 	ClassFieldDefinitionEvaluation(vm *VM, homeObject ObjectType) (co Completion[*ClassFieldDefinition])
 }
 
-// MARK: - Array
-
 // RuntimeSemanticsArrayAccumulation
 // spec: 13.2.4.1
 type RuntimeSemanticsArrayAccumulation interface {
 	ArrayAccumulation(vm *VM, array *ArrayObject, nextIndex JSInt) (co Completion[JSInt])
 }
-
-// MARK: - Loop
 
 // RuntimeSemanticsForOfLoopEvaluation
 // spec: 13.7.5.5
@@ -169,8 +163,6 @@ type RuntimeSemanticsForDeclarationBindingInstantiation interface {
 	ForDeclarationBindingInstantiation(vm *VM, env EnvironmentRecord)
 }
 
-// MARK: - Generator
-
 // RuntimeSemanticsInstantiateGeneratorFunctionExpression
 // spec: 15.5.4
 // name is optional
@@ -178,13 +170,9 @@ type RuntimeSemanticsInstantiateGeneratorFunctionExpression interface {
 	InstantiateGeneratorFunctionExpression(vm *VM, name PropertyKeyOrPrivateName) (fun ObjectType)
 }
 
-// MARK: - Async
-
 type RuntimeSemanticsInstantiateAsyncArrowFunctionExpression interface {
 	InstantiateAsyncArrowFunctionExpression(vm *VM, name PropertyKeyOrPrivateName) (fun ObjectType)
 }
-
-// MARK: - Function
 
 // RuntimeSemanticsEvaluateBody
 // spec: 10.2.1.3
@@ -192,15 +180,11 @@ type RuntimeSemanticsEvaluateBody interface {
 	EvaluateBody(agent *Agent, functionObject *ECMAScriptFunction, argumentList []Value) (co CompletionValue)
 }
 
-// MARK: - Try Catch
-
 // RuntimeSemanticsCatchClauseEvaluation
 // spec: 14.15.2
 type RuntimeSemanticsCatchClauseEvaluation interface {
 	CatchClauseEvaluation(vm *VM, thrownValue Value) (c Completion[Value])
 }
-
-// MARK: - Switch
 
 // RuntimeSemanticsCaseBlockEvaluation
 // spec: 14.12.2

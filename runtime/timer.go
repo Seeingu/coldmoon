@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/Seeingu/coldmoon/coldmoon"
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 // maxTimerDelayMilliseconds is the largest delay the host timer accepts
@@ -13,16 +12,13 @@ import (
 const maxTimerDelayMilliseconds = 1<<31 - 1
 
 func setTimeout(agent *coldmoon.Agent, this coldmoon.Value, arguments []coldmoon.Value, newTarget coldmoon.ObjectType) (co coldmoon.CompletionValue) {
-	callback := pkg.SliceSafeGet(arguments, 0)
-	if callback == nil {
-		callback = coldmoon.UndefinedValue
-	}
+	callback := (coldmoon.BuiltinInvocation{Arguments: arguments}).Argument(0)
 	if !coldmoon.IsCallable(callback) {
 		return co.ThrowTypeError(agent, "setTimeout callback is not callable")
 	}
-	delay := pkg.SliceSafeGet(arguments, 1)
-	if delay == nil {
-		delay = coldmoon.NewNumberValue(0)
+	var delay coldmoon.Value = coldmoon.NewNumberValue(0)
+	if len(arguments) > 1 && arguments[1] != nil {
+		delay = arguments[1]
 	}
 	// The delay follows ToIntegerOrInfinity (NaN→0, ±Inf preserved) and is then
 	// clamped to [0, 2^31-1] ms per the HTML timer contract. The conversion to
@@ -53,10 +49,10 @@ func setTimeout(agent *coldmoon.Agent, this coldmoon.Value, arguments []coldmoon
 }
 
 func clearTimeout(agent *coldmoon.Agent, this coldmoon.Value, arguments []coldmoon.Value, newTarget coldmoon.ObjectType) (co coldmoon.CompletionValue) {
-	idValue := pkg.SliceSafeGet(arguments, 0)
-	if idValue == nil {
+	if len(arguments) == 0 || arguments[0] == nil {
 		return coldmoon.UndefinedValue.ToCompletion()
 	}
+	idValue := arguments[0]
 	idNumber, isAbrupt, rt := coldmoon.ReturnIfAbrupt(idValue.ToNumber(agent), co)
 	if isAbrupt {
 		return rt

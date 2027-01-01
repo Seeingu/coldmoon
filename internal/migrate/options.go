@@ -23,24 +23,10 @@ const (
 	LooseEqualityStrict LooseEqualityMode = "strict"
 )
 
-// TypeofNullMode controls how typeof expressions are rewritten relative to
-// Coldmoon's typeof null === "null" divergence.
-type TypeofNullMode string
-
-const (
-	// TypeofNullCompat preserves standard JavaScript typeof null === "object"
-	// semantics using a tiny helper when needed.
-	TypeofNullCompat TypeofNullMode = "compat"
-	// TypeofNullNative leaves typeof untouched, adopting Coldmoon's native
-	// typeof null === "null" semantics.
-	TypeofNullNative TypeofNullMode = "native"
-)
-
 // Options configures a single Migrate call.
 type Options struct {
 	SourceName    string
 	LooseEquality LooseEqualityMode
-	TypeofNull    TypeofNullMode
 	Module        bool
 }
 
@@ -146,9 +132,6 @@ func (e *ParseError) Error() string {
 func normalizeOptions(opts Options) Options {
 	if opts.LooseEquality == "" {
 		opts.LooseEquality = LooseEqualityHelper
-	}
-	if opts.TypeofNull == "" {
-		opts.TypeofNull = TypeofNullCompat
 	}
 	return opts
 }

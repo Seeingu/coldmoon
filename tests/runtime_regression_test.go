@@ -89,9 +89,9 @@ func TestP0AwaitResumesFromTimer(t *testing.T) {
 	realm := agent.CurrentRealm()
 	cr.RegisterTerminalRuntime(realm)
 
-	Evaluate(`let resolved = false;
+	evalInRealm(t, realm, `let resolved = false;
 async function f() { await new Promise(function (r) { setTimeout(function () { r(1); }, 0); }); resolved = true; }
-f();`, realm)
+f();`)
 
 	resolved := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "resolved", true))
 	if !resolved.ToBoolean() {
@@ -505,12 +505,12 @@ async function runCloseChecks() {
 runCloseChecks();
 `)
 
-	Evaluate(`
+	evalInRealm(t, realm, `
 assertEqual(asyncBreakCloseCount, 1, "for-await break closes the iterator");
 assertEqual(asyncBreakCompleted, true, "for-await resumes after async close");
 assertEqual(asyncThrowCloseCount, 1, "for-await throw closes the iterator");
 assertEqual(asyncCaught, asyncThrown, "async iterator close preserves the body throw");
-`, realm)
+`)
 }
 
 func TestReflectDeletePropertyHandlesNonConfigurableAndAbruptTrap(t *testing.T) {
@@ -707,4 +707,53 @@ try {
 }
 assert(missingConstructorCaught);
 `)
+}
+
+func TestSchedulerRunsTimerBeforeEvaluateReturns(t *testing.T) {
+	agent := NewAgent()
+	InitializeHostDefinedRealm(agent, nil)
+	realm := agent.CurrentRealm()
+	cr.RegisterTerminalRuntime(realm)
+
+	evalInRealm(t, realm, `let timerRan = false;
+setTimeout(function () { timerRan = true; }, 0);`)
+
+	timerRan := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "timerRan", true))
+	if !timerRan.ToBoolean() {
+		t.Fatal("timer callback did not run before EvaluateSource returned")
+	}
+}
+
+func TestSchedulerDoesNotReplayPromiseJobsAcrossEvaluations(t *testing.T) {
+	agent := NewAgent()
+	InitializeHostDefinedRealm(agent, nil)
+	realm := agent.CurrentRealm()
+	cr.RegisterTerminalRuntime(realm)
+
+	evalInRealm(t, realm, `let promiseRuns = 0;
+Promise.resolve(1).then(function () { promiseRuns += 1; });`)
+	evalInRealm(t, realm, `0;`)
+
+	promiseRuns := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "promiseRuns", true))
+	if promiseRuns.String() != "1" {
+		t.Fatalf("promise job ran %s times, want 1", promiseRuns.String())
+	}
+}
+
+func TestClassCallErrorRestoresExecutionContext(t *testing.T) {
+	agent := NewAgent()
+	InitializeHostDefinedRealm(agent, nil)
+	realm := agent.CurrentRealm()
+	caller := agent.RunningExecutionContext()
+
+	evalInRealm(t, realm, `class Example { constructor() {} }`)
+	class := ReturnAssertNormal(realm.GlobalEnv.GetBindingValue(agent, "Example", false))
+	result := class.Call(agent, UndefinedValue, nil)
+
+	if !result.IsAbrupt() {
+		t.Fatal("calling a class constructor without new did not throw")
+	}
+	if agent.RunningExecutionContext() != caller {
+		t.Fatal("class constructor early return leaked its execution context")
+	}
 }

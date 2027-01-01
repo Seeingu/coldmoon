@@ -2,7 +2,6 @@ package coldmoon
 
 import (
 	"errors"
-	"fmt"
 	"math/big"
 )
 
@@ -1703,6 +1702,3 @@ func unwrapMemberExpr(e Expression) *MemberExpression {
 	m, _ := unwrapExpr(e).(*MemberExpression)
 	return m
 }
-
-// Keep unused import check happy if fmt is used later.
-var _ = fmt.Sprintf

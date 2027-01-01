@@ -230,8 +230,6 @@ type tsTypePredicate struct {
 
 func (t *tsTypePredicate) tsTypeSpan() tsSpan { return t.Span }
 
-// MARK: - Side-Table Declarations & Annotations
-
 type tsAccessibility uint8
 
 const (
@@ -534,8 +532,6 @@ func (info *tsTypeInfo) addWrapper(expr Expression, wrapper tsExprWrapper) {
 	}
 	info.TypeWrappers[expr] = append(info.TypeWrappers[expr], wrapper)
 }
-
-// MARK: - EnumExpression (Runtime Support for TypeScript `enum` / `const enum`)
 
 // EnumMember represents one member inside a TypeScript enum declaration.
 type EnumMember struct {

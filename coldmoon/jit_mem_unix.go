@@ -3,7 +3,6 @@
 package coldmoon
 
 import (
-	"os"
 	"runtime"
 	"unsafe"
 
@@ -19,7 +18,7 @@ type execCodeBuf struct {
 }
 
 func allocExecCode(code []byte) (*execCodeBuf, error) {
-	pageSize := os.Getpagesize()
+	pageSize := unix.Getpagesize()
 	allocSize := (len(code) + pageSize - 1) &^ (pageSize - 1)
 	if allocSize == 0 {
 		allocSize = pageSize

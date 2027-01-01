@@ -1,9 +1,5 @@
 package coldmoon
 
-import "github.com/Seeingu/coldmoon/pkg"
-
-// MARK: - BooleanValue
-
 // SlotBooleanData [[BooleanData]]
 const SlotBooleanData = "BooleanData"
 
@@ -37,8 +33,6 @@ func (b *BooleanValue) String() string {
 	}
 }
 
-// MARK: - BooleanObject
-
 type BooleanObject struct {
 	*Object
 	Data bool
@@ -60,13 +54,8 @@ func NewBooleanObject(agent *Agent, b bool, prototype ObjectType) *BooleanObject
 func NewBooleanConstructor(realm *Realm) ObjectType {
 	// 20.3.1.1
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		value := pkg.SliceSafeGet(argumentsList, 0)
-		var b bool
-		if value == nil {
-			b = false
-		} else {
-			b = value.ToBoolean()
-		}
+		value := argumentAt(argumentsList, 0)
+		b := value.ToBoolean()
 		if newTarget == nil {
 			return NewBooleanValue(b)
 		}
@@ -98,8 +87,6 @@ func NewBooleanConstructor(realm *Realm) ObjectType {
 
 	return object
 }
-
-// MARK: - BooleanPrototype
 
 // 20.3.3
 func NewBooleanPrototype(realm *Realm) *BooleanObject {

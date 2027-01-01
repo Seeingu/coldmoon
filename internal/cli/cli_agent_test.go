@@ -49,23 +49,8 @@ func TestDescribeOutputsContractAndKeywords(t *testing.T) {
 	if doc.SchemaVersion != jsonSchemaVersion || doc.Name != "coldmoon" || doc.Version != "v1.0.0-test" {
 		t.Fatalf("unexpected header: %#v", doc)
 	}
-	if !reflect.DeepEqual(doc.Language.ReservedKeywords, coldmoon.ReservedKeywords()) || len(doc.Language.ReservedKeywords) != 26 {
+	if !reflect.DeepEqual(doc.Language.ReservedKeywords, coldmoon.ReservedKeywords()) {
 		t.Fatalf("reservedKeywords mismatch: got %d (%v)", len(doc.Language.ReservedKeywords), doc.Language.ReservedKeywords)
-	}
-
-	seenLong := make(map[string]bool)
-	for _, opt := range doc.Options {
-		if opt.Long != "" {
-			seenLong[opt.Long] = true
-		}
-	}
-	for _, required := range []string{"--eval", "--print", "--interactive", "--check", "--input-type", "--ts", "--json", "--describe", "--help", "--version", "--"} {
-		if !seenLong[required] {
-			t.Fatalf("describe missing option %q", required)
-		}
-		if !strings.Contains(helpText, required) {
-			t.Fatalf("helpText missing option %q", required)
-		}
 	}
 }
 

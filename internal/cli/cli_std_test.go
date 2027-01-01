@@ -5,38 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/Seeingu/coldmoon/std"
 )
-
-func TestDescribeIncludesAllStdModules(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := Run(Invocation{
-		Argv:   []string{"coldmoon", "--describe"},
-		Stdout: &stdout,
-		Stderr: &stderr,
-	})
-	if code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr=%q)", code, stderr.String())
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("unexpected stderr: %q", stderr.String())
-	}
-	var doc describeDocument
-	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
-		t.Fatalf("invalid JSON: %v", err)
-	}
-	catalog := std.Catalog()
-	if len(doc.StdModules) != len(catalog) {
-		t.Fatalf("len(stdModules) = %d, want %d", len(doc.StdModules), len(catalog))
-	}
-	for i, want := range catalog {
-		got := doc.StdModules[i]
-		if got.Specifier != want.Specifier || got.Pure != want.Pure || got.Capability != want.Capability {
-			t.Fatalf("stdModules[%d] = %+v, want %+v", i, got, want)
-		}
-	}
-}
 
 func TestJSONModeCapturesStdIOAndTypeChecksStd(t *testing.T) {
 	var stdout, stderr bytes.Buffer

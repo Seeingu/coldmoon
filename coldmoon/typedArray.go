@@ -3,8 +3,6 @@ package coldmoon
 import (
 	"math"
 	"strings"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type TypedArrayContentType int
@@ -162,7 +160,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	taCopyWithin := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		target := argumentAt(arguments, 0)
 		start := argumentAt(arguments, 1)
-		end := pkg.SliceSafeGet(arguments, 2)
+		end := argumentAt(arguments, 2)
 		return typedArrayCopyWith(agent, this, target, start, end)
 	}
 	taEntries := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -172,24 +170,24 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taEvery := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		return typedArrayEvery(agent, this, callback, thisArg)
 	}
 	taFill := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		value := argumentAt(arguments, 0)
-		start := pkg.SliceSafeGet(arguments, 1)
-		end := pkg.SliceSafeGet(arguments, 2)
+		start := argumentAt(arguments, 1)
+		end := argumentAt(arguments, 2)
 		return typedArrayFill(agent, this, value, start, end)
 	}
 	taFilter := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		return typedArrayFilter(agent, this, callback, thisArg)
 	}
 	taFind := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		O := this
 		predicate := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		taRecord := ValidateTypedArray(agent, this, SeqCst)
 		length := TypedArrayLength(taRecord)
 		findRec := ReturnAssertNormal(MustGetObject(O).FindViaPredicate(length, DirectionAscending, predicate, thisArg))
@@ -198,7 +196,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	taFindIndex := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		O := this
 		predicate := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		taRecord := ValidateTypedArray(agent, O, SeqCst)
 		length := TypedArrayLength(taRecord)
 		findRec := ReturnAssertNormal(MustGetObject(O).FindViaPredicate(length, DirectionAscending, predicate, thisArg))
@@ -207,7 +205,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	taFindLast := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		O := this
 		predicate := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		taRecord := ValidateTypedArray(agent, O, SeqCst)
 		length := TypedArrayLength(taRecord)
 		findRec := ReturnAssertNormal(MustGetObject(O).FindViaPredicate(length, DirectionDescending, predicate, thisArg))
@@ -216,7 +214,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	taFindLastIndex := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		O := this
 		predicate := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		taRecord := ValidateTypedArray(agent, O, SeqCst)
 		length := TypedArrayLength(taRecord)
 		findRec := ReturnAssertNormal(MustGetObject(O).FindViaPredicate(length, DirectionDescending, predicate, thisArg))
@@ -224,21 +222,21 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taForEach := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		return typedArrayForEach(agent, this, callback, thisArg)
 	}
 	taIncludes := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		searchElement := argumentAt(arguments, 0)
-		fromIndex := pkg.SliceSafeGet(arguments, 1)
+		fromIndex := argumentAt(arguments, 1)
 		return typedArrayIncludes(agent, this, searchElement, fromIndex)
 	}
 	taIndexOf := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		searchElement := argumentAt(arguments, 0)
-		fromIndex := pkg.SliceSafeGet(arguments, 1)
+		fromIndex := argumentAt(arguments, 1)
 		return typedArrayIndexOf(agent, this, searchElement, fromIndex)
 	}
 	taJoin := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		separator := pkg.SliceSafeGet(arguments, 0)
+		separator := argumentAt(arguments, 0)
 		return typedArrayJoin(agent, this, separator)
 	}
 	taKeys := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -248,7 +246,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taLastIndexOf := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		searchElement := argumentAt(arguments, 0)
-		fromIndex := pkg.SliceSafeGet(arguments, 1)
+		fromIndex := argumentAt(arguments, 1)
 		return typedArrayLastIndexOf(agent, this, searchElement, fromIndex)
 	}
 	taLength := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -262,17 +260,17 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taMap := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		return typedArrayMap(agent, this, callback, thisArg)
 	}
 	taReduce := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		initialValue := pkg.SliceSafeGet(arguments, 1)
+		initialValue := argumentAt(arguments, 1)
 		return typedArrayReduce(agent, this, callback, initialValue)
 	}
 	taReduceRight := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		initialValue := pkg.SliceSafeGet(arguments, 1)
+		initialValue := argumentAt(arguments, 1)
 		return typedArrayReduceRight(agent, this, callback, initialValue)
 	}
 	taReverse := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -314,16 +312,16 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taSlice := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		start := argumentAt(arguments, 0)
-		end := pkg.SliceSafeGet(arguments, 1)
+		end := argumentAt(arguments, 1)
 		return typedArraySlice(agent, this, start, end)
 	}
 	taSome := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		callback := argumentAt(arguments, 0)
-		thisArg := pkg.SliceSafeGet(arguments, 1)
+		thisArg := argumentAt(arguments, 1)
 		return typedArraySome(agent, this, callback, thisArg)
 	}
 	taSort := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
-		compareFn := pkg.SliceSafeGet(arguments, 0)
+		compareFn := argumentAt(arguments, 0)
 		return typedArraySort(agent, this, compareFn)
 	}
 	taToSorted := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -332,7 +330,7 @@ func NewTypedArrayPrototype(realm *Realm) ObjectType {
 	}
 	taSubarray := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		start := argumentAt(arguments, 0)
-		end := pkg.SliceSafeGet(arguments, 1)
+		end := argumentAt(arguments, 1)
 		return typedArraySubarray(agent, this, start, end)
 	}
 	taToLocaleString := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -746,8 +744,8 @@ func NewTypedArrayConstructor(realm *Realm) ObjectType {
 	})
 	from := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
 		source := argumentAt(arguments, 0)
-		mapper := pkg.SliceSafeGet(arguments, 1)
-		thisArg := pkg.SliceSafeGet(arguments, 2)
+		mapper := argumentAt(arguments, 1)
+		thisArg := argumentAt(arguments, 2)
 		return typedArrayFrom(agent, this, source, mapper, thisArg)
 	}
 	of := func(this Value, arguments []Value, newTarget ObjectType) CompletionConvertable[Value] {
@@ -825,8 +823,8 @@ func typedArrayBehavior(agent *Agent, name TypedArrayName, thisArgument Value, a
 			case *TypedArrayObject:
 				InitializeTypedArrayFromTypedArray(agent, O, fao)
 			case *ArrayBufferLike, *SharedArrayBufferObject:
-				byteOffset := pkg.SliceSafeGet(argumentsList, 1)
-				length := pkg.SliceSafeGet(argumentsList, 2)
+				byteOffset := argumentAt(argumentsList, 1)
+				length := argumentAt(argumentsList, 2)
 				bl := NewArrayBufferLike(fao)
 				InitializeTypedArrayFromArrayBuffer(agent, O, bl, byteOffset, length)
 			default:
@@ -1297,8 +1295,6 @@ func InitializeTypedArrayFromArrayBuffer(
 	return
 }
 
-// MARK: - TypedArrayWithBufferWitnessRecord
-
 type TypedArrayWithBufferWitnessRecord struct {
 	// [[Object]]
 	TypedArray *TypedArrayObject
@@ -1405,8 +1401,6 @@ func TypedArrayLength(taRecord *TypedArrayWithBufferWitnessRecord) JSInt {
 	Assert(!byteLength.Detached)
 	return (byteLength.Value - byteOffset) / elementSize
 }
-
-// MARK: - Internal
 
 func typedArrayCopyWith(agent *Agent, this Value, target, start, end Value) (co CompletionValue) {
 	O := this

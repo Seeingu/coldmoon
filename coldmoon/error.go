@@ -1,7 +1,5 @@
 package coldmoon
 
-import "github.com/Seeingu/coldmoon/pkg"
-
 type ErrorObject struct {
 	*Object
 	Name    string
@@ -28,11 +26,8 @@ func NewErrorConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, _newTarget ObjectType) CompletionConvertable[Value] {
-		message := pkg.SliceSafeGet(argumentsList, 0)
-		if message == nil {
-			message = UndefinedValue
-		}
-		options := pkg.SliceSafeGet(argumentsList, 1)
+		message := argumentAt(argumentsList, 0)
+		options := argumentAt(argumentsList, 1)
 
 		newTarget := _newTarget
 		if newTarget == nil {
@@ -146,11 +141,8 @@ func NativeError() ObjectType {
 func NewNativeErrorConstructor(realm *Realm, name string) ObjectType {
 	agent := realm.Agent
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, _newTarget ObjectType) CompletionConvertable[Value] {
-		message := pkg.SliceSafeGet(argumentsList, 0)
-		if message == nil {
-			message = UndefinedValue
-		}
-		options := pkg.SliceSafeGet(argumentsList, 1)
+		message := argumentAt(argumentsList, 0)
+		options := argumentAt(argumentsList, 1)
 
 		newTarget := _newTarget
 		if newTarget == nil {
@@ -204,15 +196,9 @@ func NewAggregateErrorConstructor(realm *Realm) ObjectType {
 	agent := realm.Agent
 	var behavior BehaviorFn = func(thisArgument Value, argumentsList []Value, _newTarget ObjectType) CompletionConvertable[Value] {
 		var co CompletionValue
-		errors := pkg.SliceSafeGet(argumentsList, 0)
-		message := pkg.SliceSafeGet(argumentsList, 1)
-		options := pkg.SliceSafeGet(argumentsList, 2)
-		if errors == nil {
-			errors = UndefinedValue
-		}
-		if message == nil {
-			message = UndefinedValue
-		}
+		errors := argumentAt(argumentsList, 0)
+		message := argumentAt(argumentsList, 1)
+		options := argumentAt(argumentsList, 2)
 		newTarget := _newTarget
 		if newTarget == nil {
 			newTarget = agent.ActiveFunctionObject()

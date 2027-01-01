@@ -18,7 +18,7 @@ Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on
    ```
    (If `gofumpt` is installed, you can run `make fmt` instead.)
 
-2. **Run the full pre-push gate** (runs `make vet`, `make race`, and `make cli-smoke`):
+2. **Run the full pre-push gate** (runs `make fmt-check`, `make vet`, `make race`, and `make cli-smoke`):
    ```bash
    make verify
    ```
@@ -53,4 +53,4 @@ Both GitHub Actions (`.github/workflows/build.yml`) and `.githooks/pre-push` (on
    ```bash
    git status --short
    ```
-   Confirm no untracked temp files, no leftover `testdata/fuzz/` crash files, and no unintended changes to `a.js` / `b.js` or `/bin/`.
+   Confirm no untracked temp files, no leftover `testdata/fuzz/` crash files, no scratch files (`a.js` / `b.js`), and nothing under `/bin/` tracked.

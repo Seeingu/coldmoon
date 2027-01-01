@@ -4,11 +4,6 @@ package coldmoon
 func HostEnsureCanCompileStrings(realm *Realm) {
 }
 
-// 20.2.5
-func HostHasSourceTextAvailable(o ObjectType) bool {
-	return true
-}
-
 // 9.5.2
 func HostMakeJobCallback(callback ObjectType) *JobCallback {
 	return &JobCallback{
@@ -38,8 +33,6 @@ func HostCallJobCallback(callback *JobCallback, this Value, arguments []Value) C
 	return callback.Callback.Call(this, arguments)
 }
 
-// MARK: - HostResizeArrayBuffer 25.1.3.8
-
 type ResizeArrayBufferHandled int
 
 const (
@@ -49,14 +42,4 @@ const (
 
 func HostResizeArrayBuffer(buffer *ArrayBufferLike, newByteLength JSInt) ResizeArrayBufferHandled {
 	return ResizeArrayBufferHandledUnhandled
-}
-
-type ImportMetaProperties map[PropertyKey]Value
-
-func HostGetImportMetaProperties(module *SourceTextModule) (i ImportMetaProperties) {
-	return
-}
-
-func HostFinalizeImportMeta(meta ObjectType, module *SourceTextModule) {
-	// return UNUSED
 }

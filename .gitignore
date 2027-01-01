@@ -30,7 +30,5 @@ go.work.sum
 
 *.a
 
-.passed.txt
-.failed.txt
-.passed.v2.txt
-.failed.v2.txt
+/a.js
+/b.js

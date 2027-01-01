@@ -6,7 +6,7 @@ Coldmoon is a Go (Go 1.26) modernized strict JavaScript and zero-config TypeScri
 
 Run exact repository commands instead of inventing flags:
 
-- Full verification gate (`vet` + `race` + `cli-smoke`): `make verify`
+- Full verification gate (`fmt-check` + `vet` + `race` + `cli-smoke`): `make verify`
 - Build binary (`bin/coldmoon`): `make build`
 - Fast local tests (no `-race`): `make test` (`go test ./...`)
 - Race detector: `make race` (`go test -race ./...`)
@@ -28,8 +28,7 @@ Run exact repository commands instead of inventing flags:
 | `runtime/` | Host bindings: WHATWG `console`, `process.argv`, `setTimeout`/`clearTimeout`, `assert`/`assertEqual`, `print`, `FilesystemModuleLoader`. |
 | `internal/cli/` | Command-line & REPL boundary (`Run(Invocation) int`). See [internal/cli/AGENTS.md](internal/cli/AGENTS.md). |
 | `main.go` | Thin process entrypoint wiring OS streams, TTY state, and Go build version into `internal/cli.Run`. |
-| `pkg/` | Small generic Go utilities (`Queue`, `Stack`, slice helpers). |
-| `tests/` | Cross-package integration and regression tests (`modernization_test.go`, `typescript_test.go`, etc.). |
+| `tests/` | Cross-package integration, regression, differential oracle (`subset_oracle_test.go`), and architecture guard tests (`arch_test.go`). |
 | `docs/` | Design docs: [PRODUCT.md](docs/PRODUCT.md), [SECURITY.md](docs/SECURITY.md), [architecture.md](docs/architecture.md), [language-modernization.md](docs/language-modernization.md), [typescript.md](docs/typescript.md), [std.md](docs/std.md), [agent-friendly.md](docs/agent-friendly.md), [embedding-and-bridge.md](docs/embedding-and-bridge.md), [compatibility.md](docs/compatibility.md). |
 | `.agents/skills/` | On-demand procedural skills (index below). |
 
@@ -48,7 +47,7 @@ Do not commit `/bin/` or scratch files (`a.js`, `b.js`).
 
 ## Verification Gate
 
-Before finishing changes (mirrors `.githooks/pre-push` and `.github/workflows/build.yml`; runs `make vet`, `make race`, and `make cli-smoke`):
+Before finishing changes (mirrors `.githooks/pre-push` and `.github/workflows/build.yml`; runs `make fmt-check`, `make vet`, `make race`, and `make cli-smoke`):
 
 ```bash
 make verify

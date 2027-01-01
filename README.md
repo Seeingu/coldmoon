@@ -168,8 +168,8 @@ coldmoon migrate src/ -o dist-cm/
 # Verify compatibility without writing files, emitting JSON diagnostics & stats
 coldmoon migrate --json --check src/
 
-# Adopt Coldmoon's native === / typeof null semantics instead of compat helpers
-coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.js
+# Adopt Coldmoon's native === semantics instead of loose-equality compat helpers
+coldmoon migrate --loose-equality strict app.js -o app.cm.js
 ```
 
 | Option | Meaning |
@@ -182,7 +182,6 @@ coldmoon migrate --loose-equality strict --typeof-null native app.js -o app.cm.j
 | `--no-verify` | Skip post-migration `coldmoon.CheckSourceDiagnostics` check |
 | `--input-type <script\|module>` | Verify migrated output as script or module |
 | `--loose-equality <helper\|strict>` | Lower `==`/`!=` via an ECMAScript helper (default) or directly to `===`/`!==` |
-| `--typeof-null <compat\|native>` | Accepted for compatibility (Coldmoon natively uses standard JS `typeof null === "object"`) |
 | `--json` | Emit one `schemaVersion: "1"` JSON envelope (`mode: "migrate"`) to stdout |
 
 Handled rewrites include `var` → `let` (with scope-aware hoisting), `==`/`!=` (specializing `null`/`undefined` and `typeof` checks), `typeof null` compat, `arguments` → rest parameters (preserving `.length`), duplicate parameters, `delete`, `in`, `for...in`, `do...while`, `void`, `debugger`, `{ __proto__: ... }`, legacy octal literals/escapes, and `Function('return this')()`. Non-lowerable constructs (`with`, `eval`, unqualified `delete`, dynamic `Function(...)`) emit structured warnings.

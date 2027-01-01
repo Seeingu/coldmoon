@@ -1161,8 +1161,6 @@ func ToDateString(tv JSNumber) string {
 	return DateString(localTime) + " " + TimeString(localTime) + TimeZoneString(tv)
 }
 
-// MARK: - Date constants
-
 const (
 	DateMaxValue = 8640000000000000
 	InvalidDate  = "Invalid Date"

@@ -1,10 +1,6 @@
 package tests
 
-import (
-	"testing"
-
-	. "github.com/Seeingu/coldmoon/coldmoon"
-)
+import "testing"
 
 func TestYieldStarForwardsNextThrowAndReturn(t *testing.T) {
 	testSource(t, `
@@ -92,7 +88,7 @@ async function run() {
 }
 run();
 `)
-	Evaluate(`assertEqual(caught, "rejected");`, realm)
+	evalInRealm(t, realm, `assertEqual(caught, "rejected");`)
 }
 
 func TestAsyncFromSyncIteratorAndAsyncYieldStar(t *testing.T) {
@@ -111,14 +107,14 @@ async function run() {
 }
 run();
 `)
-	Evaluate(`
+	evalInRealm(t, realm, `
 assertEqual(first.value, 1, "async-from-sync unwraps values");
 assertEqual(first.done, false, "first delegated result");
 assertEqual(second.value, 2, "second delegated result");
 assertEqual(second.done, false, "second delegated result done");
 assertEqual(completion.value, undefined, "delegated completion value");
 assertEqual(completion.done, true, "delegated completion done");
-`, realm)
+`)
 }
 
 func TestAsyncGeneratorCompletionAfterAwaitDrainsBeforeIdle(t *testing.T) {
@@ -168,7 +164,7 @@ async function run() {
 }
 run();
 `)
-		Evaluate(`
+		evalInRealm(t, realm, `
 assertEqual(returned.value, 42, "async generator return value after await");
 assertEqual(returned.done, true, "async generator done after await");
 assertEqual(queuedAfterReturn.value, undefined, "queued next drained after completion");
@@ -177,7 +173,7 @@ assertEqual(threwMessage, "async-gen-boom", "async generator throw after await")
 assertEqual(delegatedDone.value, undefined, "delegated async generator completion value");
 assertEqual(delegatedDone.done, true, "delegated async generator completion done");
 assertEqual(microtaskObserved, true, "interleaved microtask drained");
-`, realm)
+`)
 	}
 }
 

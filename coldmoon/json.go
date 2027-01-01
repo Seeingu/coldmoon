@@ -5,10 +5,8 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
-
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 )
 
 type JSONSerializationRecord struct {
@@ -19,7 +17,7 @@ type JSONSerializationRecord struct {
 	// [[Gap]]
 	Gap string
 	// [[Stack]]
-	Stack *pkg.Stack[ObjectType]
+	Stack *stack[ObjectType]
 	// [[Indent]]
 	Indent string
 }
@@ -210,7 +208,7 @@ func NewJSON(realm *Realm) *JSON {
 		wrapper := OrdinaryObjectCreate(agent, realm.Intrinsics.ObjectPrototype, nil)
 		wrapper.CreateDataPropertyOrThrow(NewStringPropertyKey(""), value)
 
-		stack := pkg.NewStack[ObjectType]()
+		stack := newStack[ObjectType]()
 		state := &JSONSerializationRecord{
 			ReplacerFunction: replacerFunction,
 			PropertyList:     propertyList,
@@ -401,7 +399,7 @@ func UnicodeEscape(c uint16) string {
 }
 
 func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value ObjectType) (co Completion[string]) {
-	if lo.Contains(state.Stack.Data(), value) {
+	if slices.Contains(state.Stack.Data(), value) {
 		return co.ThrowTypeError(agent, "Converting circular structure to JSON")
 	}
 	state.Stack.Push(value)
@@ -462,7 +460,7 @@ func SerializeJSONObject(agent *Agent, state *JSONSerializationRecord, value Obj
 }
 
 func SerializeJSONArray(agent *Agent, state *JSONSerializationRecord, value ObjectType) (co Completion[string]) {
-	if lo.Contains(state.Stack.Data(), value) {
+	if slices.Contains(state.Stack.Data(), value) {
 		return co.ThrowTypeError(agent, "Converting circular structure to JSON")
 	}
 	state.Stack.Push(value)

@@ -115,12 +115,31 @@ func TestDocsAndSkillsContractSync(t *testing.T) {
 		}
 	}
 
-	linkCheckedDocs := []string{
-		"AGENTS.md",
-		"docs/agent-friendly.md",
-		"docs/compatibility.md",
-		"docs/embedding-and-bridge.md",
-		"README.md",
+	var linkCheckedDocs []string
+	for _, rel := range []string{"AGENTS.md", "CLAUDE.md", "README.md", "internal/cli/AGENTS.md"} {
+		linkCheckedDocs = append(linkCheckedDocs, rel)
+	}
+	for _, dir := range []string{"docs", ".agents/skills"} {
+		err := filepath.WalkDir(filepath.Join(repoRoot, filepath.FromSlash(dir)), func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(path, ".md") {
+				rel, err := filepath.Rel(repoRoot, path)
+				if err != nil {
+					return err
+				}
+				linkCheckedDocs = append(linkCheckedDocs, filepath.ToSlash(rel))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+	forbiddenPhrases := []string{
+		`typeof null === "null"`,
+		`--typeof-null`,
 	}
 	for _, rel := range linkCheckedDocs {
 		docPath := filepath.Join(repoRoot, filepath.FromSlash(rel))
@@ -128,8 +147,14 @@ func TestDocsAndSkillsContractSync(t *testing.T) {
 		if err != nil {
 			t.Fatalf("read %s: %v", rel, err)
 		}
+		text := string(content)
+		for _, phrase := range forbiddenPhrases {
+			if strings.Contains(text, phrase) {
+				t.Errorf("stale phrase %q found in %s", phrase, rel)
+			}
+		}
 		dir := filepath.Dir(docPath)
-		for _, match := range reMarkdownLink.FindAllStringSubmatch(string(content), -1) {
+		for _, match := range reMarkdownLink.FindAllStringSubmatch(text, -1) {
 			target := strings.TrimSpace(match[1])
 			if target == "" || strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") || strings.HasPrefix(target, "#") {
 				continue

@@ -481,8 +481,6 @@ func unwrapLazy(t tsType) tsType {
 	}
 }
 
-// MARK: - Type Normalization (Union / Intersection / Widening)
-
 func makeUnion(types ...tsType) tsType {
 	var flat []tsType
 	var collect func(t tsType)
@@ -831,8 +829,6 @@ func typesIdentical(a, b tsType) bool {
 	}
 	return false
 }
-
-// MARK: - Structural Subtyping (Coinductive Assignability)
 
 type tsTypePair struct {
 	src tsType
@@ -1500,8 +1496,6 @@ func matchTemplateLiteral(val string, tmpl *tsTemplateType) bool {
 	}
 	return true
 }
-
-// MARK: - Substitution & Generic Call-Site Inference
 
 func substituteType(t tsType, subst map[int]tsType) tsType {
 	return substituteTypeVisited(t, subst, make(map[tsType]tsType))

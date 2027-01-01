@@ -2,8 +2,6 @@ package coldmoon
 
 import (
 	"fmt"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type ConstructorKind int
@@ -248,10 +246,7 @@ func FunctionDeclarationInstantiation(agent *Agent, function *ECMAScriptFunction
 	for i, item := range formals.Items {
 		switch param := item.(type) {
 		case *FormalParameter:
-			value := pkg.SliceSafeGet(argumentsList, i)
-			if value == nil {
-				value = UndefinedValue
-			}
+			value := argumentAt(argumentsList, i)
 			_, isAbrupt, rt := ReturnIfAbrupt(param.BindingElement.BindingInitialization(vm, value, env), co)
 			if isAbrupt {
 				return rt
@@ -569,8 +564,6 @@ func SetFunctionLength(function ObjectType, length JSInt) {
 		Configurable: true,
 	})
 }
-
-// MARK: - Internal
 
 func (e *ECMAScriptFunction) String() string {
 	return fmt.Sprintf("ECMAScriptFunction: %s", e.SourceText)

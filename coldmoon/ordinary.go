@@ -1,9 +1,5 @@
 package coldmoon
 
-import (
-	"github.com/Seeingu/coldmoon/pkg"
-)
-
 func InternalGetPrototypeOf(object ObjectType) ObjectType {
 	return OrdinaryGetPrototypeOf(object)
 }
@@ -36,7 +32,7 @@ func OrdinarySetPrototypeOf(object ObjectType, prototype ObjectType) bool {
 			done = true
 		} else if ObjectSameValue(p, object) {
 			return false
-		} else if !pkg.FuncEqual(p.internalMethods().GetPrototypeOf, InternalGetPrototypeOf) {
+		} else if !funcEqual(p.internalMethods().GetPrototypeOf, InternalGetPrototypeOf) {
 			done = true
 		} else {
 			p = p.Prototype()

@@ -3,8 +3,6 @@ package coldmoon
 import (
 	"sync"
 	"sync/atomic"
-
-	"github.com/Seeingu/coldmoon/pkg"
 )
 
 type QueuedPromiseJob struct {
@@ -15,7 +13,7 @@ type Agent struct {
 	symbolId                   uint64
 	moduleAsyncEvaluationCount atomic.Uint64
 	exception                  Value
-	ExecutionContextStack      pkg.Stack[*ExecutionContext]
+	ExecutionContextStack      stack[*ExecutionContext]
 	executionContextMu         sync.Mutex
 	executionContextReady      *sync.Cond
 	runningPromiseJobs         int
@@ -52,15 +50,12 @@ func (a *Agent) IncrementModuleAsyncEvaluationCount() uint64 {
 
 type HostHooks struct {
 	HostEnsureCanCompileStrings    func(realm *Realm)
-	HostHasSourceTextAvailable     func(o ObjectType) bool
 	HostMakeJobCallback            func(callback ObjectType) *JobCallback
 	HostCallJobCallback            func(callback *JobCallback, this Value, arguments []Value) CompletionValue
 	HostEnqueuePromiseJob          func(agent *Agent, job *Job, realm *Realm)
 	HostPromiseRejectionTracker    func(promise *PromiseObject, operation PromiseRejectionTrackerOperation)
 	HostResizeArrayBuffer          func(buffer *ArrayBufferLike, newByteLength JSInt) ResizeArrayBufferHandled
 	HostEnsureCanAddPrivateElement func()
-	HostGetImportMetaProperties    func(module *SourceTextModule) ImportMetaProperties
-	HostFinalizeImportMeta         func(meta ObjectType, module *SourceTextModule)
 	HostLoadModule                 ModuleLoader
 }
 
@@ -84,7 +79,6 @@ func NewAgentWithClock(clock Clock) *Agent {
 	initWellKnownSymbols(a)
 	a.HostHooks = &HostHooks{
 		HostEnsureCanCompileStrings: HostEnsureCanCompileStrings,
-		HostHasSourceTextAvailable:  HostHasSourceTextAvailable,
 		HostMakeJobCallback:         HostMakeJobCallback,
 		HostCallJobCallback:         HostCallJobCallback,
 		HostEnqueuePromiseJob:       HostEnqueuePromiseJob,
@@ -93,8 +87,6 @@ func NewAgentWithClock(clock Clock) *Agent {
 		HostEnsureCanAddPrivateElement: func() {
 			// The default host accepts every private-element addition.
 		},
-		HostGetImportMetaProperties: HostGetImportMetaProperties,
-		HostFinalizeImportMeta:      HostFinalizeImportMeta,
 	}
 	return a
 }

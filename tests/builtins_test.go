@@ -513,3 +513,71 @@ const converted = new Float64Array(new Float32Array([1.5]));
 assertEqual(converted[0], 1.5, "floating typed-array conversion uses numeric value");
 `)
 }
+
+func TestPromiseResolveIdentityVsAsyncReturn(t *testing.T) {
+	testSource(t, `
+const p = new Promise((res) => {
+    res(1);
+});
+
+async function asyncReturn() {
+    return p;
+}
+
+function basicReturn() {
+    return Promise.resolve(p);
+}
+
+assertEqual(p === basicReturn(), true);
+assertEqual(p === asyncReturn(), false);
+`)
+}
+
+func TestSymbolToStringTagAndToPrimitive(t *testing.T) {
+	testSource(t, `
+class ValidatorClass {
+  get [Symbol.toStringTag]() {
+    return "Validator";
+  }
+}
+const v = new ValidatorClass();
+assertEqual(Object.prototype.toString.call(v), "[object Validator]");
+
+const object1 = {
+  [Symbol.toPrimitive](hint) {
+    if (hint === "number") {
+      return 42;
+    }
+    return null;
+  },
+};
+assertEqual(+object1, 42);
+`)
+}
+
+func TestDateUTCAndToPrimitiveBoundaries(t *testing.T) {
+	testSource(t, `
+const utcDate1 = new Date(Date.UTC(96, 1, 2, 3, 4, 5));
+const utcDate2 = new Date(Date.UTC(0, 0, 0, 0, 0, 0));
+assertEqual(utcDate1.toUTCString(), "Fri, 02 Feb 1996 03:04:05 UTC");
+assertEqual(utcDate2.toUTCString(), "Sun, 31 Dec 1899 00:00:00 UTC");
+assertEqual(new Date(8.64e15 + 1).toString(), "Invalid Date");
+
+const date = new Date("December 17, 1995 03:24:00");
+assertEqual(date[Symbol.toPrimitive]("number"), 819170640000);
+`)
+}
+
+func TestBigIntRadixStringParsing(t *testing.T) {
+	testSource(t, `
+const maxSafe = 9007199254740991n;
+assertEqual(BigInt(9007199254740991).toString(), "9007199254740991");
+assertEqual(BigInt("9007199254740991").toString(), "9007199254740991");
+assertEqual(BigInt("0x1fffffffffffff").toString(), "9007199254740991");
+assertEqual(BigInt("0o377777777777777777").toString(), "9007199254740991");
+assertEqual(BigInt("0b11111111111111111111111111111111111111111111111111111").toString(), "9007199254740991");
+assertEqual(maxSafe.toString(), "9007199254740991");
+assertEqual(typeof 1n, "bigint");
+assertEqual(typeof BigInt("1"), "bigint");
+`)
+}

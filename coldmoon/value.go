@@ -9,11 +9,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/bits-and-blooms/bitset"
 	"github.com/dlclark/regexp2"
 )
-
-// MARK: - PreferredType
 
 type PreferredType int
 
@@ -895,53 +892,55 @@ func RegExpInitialize(agent *Agent, obj ObjectType, pattern Value, flags Value) 
 		f = ToString(agent, flags)
 	}
 
-	var flagsBitSet bitset.BitSet
-	flagsD := uint(1)
-	flagsG := uint(1 << 1)
-	flagsI := uint(1 << 2)
-	flagsM := uint(1 << 3)
-	flagsS := uint(1 << 4)
-	flagsU := uint(1 << 5)
-	flagsY := uint(1 << 6)
-	flagsV := uint(1 << 7)
+	const (
+		flagD uint8 = 1 << iota
+		flagG
+		flagI
+		flagM
+		flagS
+		flagU
+		flagY
+		flagV
+	)
+	var flagsMask uint8
 	for _, c := range f.String() {
-		var flagsBit uint
+		var flagBit uint8
 		switch c {
 		case 'd':
-			flagsBit = flagsD
+			flagBit = flagD
 		case 'g':
-			flagsBit = flagsG
+			flagBit = flagG
 		case 'i':
-			flagsBit = flagsI
+			flagBit = flagI
 		case 'm':
-			flagsBit = flagsM
+			flagBit = flagM
 		case 's':
-			flagsBit = flagsS
+			flagBit = flagS
 		case 'u':
-			flagsBit = flagsU
+			flagBit = flagU
 		case 'y':
-			flagsBit = flagsY
+			flagBit = flagY
 		case 'v':
-			flagsBit = flagsV
+			flagBit = flagV
 		default:
 			co.err = agent.ThrowException(SyntaxError, "Invalid flags")
 			return
 		}
-		if flagsBitSet.Test(flagsBit) {
+		if flagsMask&flagBit != 0 {
 			co.err = agent.ThrowException(SyntaxError, "Duplicate flags")
 			return
 		}
-		flagsBitSet.Set(flagsBit)
+		flagsMask |= flagBit
 	}
 
 	patternText := p.String()
 	parseResult, err := compileRegExpPattern(
 		patternText,
-		flagsBitSet.Test(flagsI),
-		flagsBitSet.Test(flagsM),
-		flagsBitSet.Test(flagsS),
-		flagsBitSet.Test(flagsU),
-		flagsBitSet.Test(flagsV),
+		flagsMask&flagI != 0,
+		flagsMask&flagM != 0,
+		flagsMask&flagS != 0,
+		flagsMask&flagU != 0,
+		flagsMask&flagV != 0,
 	)
 	if err != nil {
 		co.err = agent.ThrowException(SyntaxError, "Invalid pattern")
@@ -954,14 +953,14 @@ func RegExpInitialize(agent *Agent, obj ObjectType, pattern Value, flags Value) 
 
 	capturingGroupsCount := CountLeftCapturingParensWithin(parseResult)
 	rer := &RegExpRecord{
-		HasIndices:           flagsBitSet.Test(flagsD),
-		Global:               flagsBitSet.Test(flagsG),
-		IgnoreCase:           flagsBitSet.Test(flagsI),
-		Multiline:            flagsBitSet.Test(flagsM),
-		Unicode:              flagsBitSet.Test(flagsU),
-		DotAll:               flagsBitSet.Test(flagsS),
-		UnicodeSets:          flagsBitSet.Test(flagsV),
-		Sticky:               flagsBitSet.Test(flagsY),
+		HasIndices:           flagsMask&flagD != 0,
+		Global:               flagsMask&flagG != 0,
+		IgnoreCase:           flagsMask&flagI != 0,
+		Multiline:            flagsMask&flagM != 0,
+		Unicode:              flagsMask&flagU != 0,
+		DotAll:               flagsMask&flagS != 0,
+		UnicodeSets:          flagsMask&flagV != 0,
+		Sticky:               flagsMask&flagY != 0,
 		CapturingGroupsCount: capturingGroupsCount,
 	}
 	regexpObject.RegExpRecord = rer

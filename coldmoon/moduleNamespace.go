@@ -1,10 +1,9 @@
 package coldmoon
 
 import (
+	"slices"
 	"sort"
 	"unicode/utf16"
-
-	"github.com/samber/lo"
 )
 
 type (
@@ -80,7 +79,7 @@ func ModuleNamespaceCreate(agent *Agent, module *SourceTextModule, exports []str
 			return OrdinaryHasProperty(o.(*ModuleNamespace).Object, p)
 		}
 		_exports := o.(*ModuleNamespace).Exports
-		co.value = lo.Contains(_exports, p.ToValue().String())
+		co.value = slices.Contains(_exports, p.ToValue().String())
 		return
 	}
 	internalMethods.Get = func(o ObjectType, p PropertyKey, receiver Value) CompletionValue {
@@ -95,7 +94,7 @@ func ModuleNamespaceCreate(agent *Agent, module *SourceTextModule, exports []str
 			return
 		}
 		_exports := o.(*ModuleNamespace).Exports
-		if lo.Contains(_exports, p.ToValue().String()) {
+		if slices.Contains(_exports, p.ToValue().String()) {
 			return
 		}
 		co.value = true
@@ -138,7 +137,7 @@ func moduleNamespaceGetOwnProperty(o ObjectType, p PropertyKey) *PropertyDescrip
 		return OrdinaryGetOwnProperty(o.(*ModuleNamespace).Object, p)
 	}
 	exports := o.(*ModuleNamespace).Exports
-	if !lo.Contains(exports, p.ToValue().String()) {
+	if !slices.Contains(exports, p.ToValue().String()) {
 		return nil
 	}
 	value := ReturnAssertNormal(o.internalMethods().Get(o, p, o.ToValue()))
@@ -158,7 +157,7 @@ func moduleNamespaceGet(agent *Agent, o ObjectType, p PropertyKey, receiver Valu
 		return OrdinaryGet(o.(*ModuleNamespace).Object, p, receiver)
 	}
 	exports := o.(*ModuleNamespace).Exports
-	if !lo.Contains(exports, p.ToValue().String()) {
+	if !slices.Contains(exports, p.ToValue().String()) {
 		return UndefinedValue.ToCompletion()
 	}
 	m := o.(*ModuleNamespace).Module

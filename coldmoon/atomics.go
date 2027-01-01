@@ -60,7 +60,8 @@ type atomicWaiter struct {
 
 var atomicsWaiters = struct {
 	sync.Mutex
-	queues map[atomicWaitLocation][]*atomicWaiter
+	queues         map[atomicWaitLocation][]*atomicWaiter
+	onWaiterQueued func(atomicWaitLocation)
 }{queues: make(map[atomicWaitLocation][]*atomicWaiter)}
 
 // 25.4.3.3
@@ -415,7 +416,11 @@ func atomicWaitOperation(agent *Agent, typedArrayValue, index, expectedValue, ti
 	}
 	waiter := &atomicWaiter{wake: make(chan struct{})}
 	atomicsWaiters.queues[location] = append(atomicsWaiters.queues[location], waiter)
+	onQueued := atomicsWaiters.onWaiterQueued
 	atomicsWaiters.Unlock()
+	if onQueued != nil {
+		onQueued(location)
+	}
 
 	if math.IsInf(timeoutMilliseconds, 1) || timeoutMilliseconds > float64(math.MaxInt64)/float64(time.Millisecond) {
 		<-waiter.wake
@@ -517,8 +522,6 @@ func byteListsEqual(left, right []byte) bool {
 	}
 	return true
 }
-
-// MARK: - Internal
 
 func atomicsCompareExchange(
 	agent *Agent,

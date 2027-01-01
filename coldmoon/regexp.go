@@ -5,8 +5,6 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/Seeingu/coldmoon/pkg"
-
 	"github.com/dlclark/regexp2"
 )
 
@@ -189,10 +187,7 @@ func NewRegExpPrototype(realm *Realm) ObjectType {
 		if !ok {
 			return co.ThrowTypeError(agent, "RegExp match receiver is not a RegExp")
 		}
-		input := pkg.SliceSafeGet(arguments, 0)
-		if input == nil {
-			input = UndefinedValue
-		}
+		input := argumentAt(arguments, 0)
 		s, isAbrupt, rt := ReturnIfAbrupt(ToStringCompletion(agent, input), co)
 		if isAbrupt {
 			return rt

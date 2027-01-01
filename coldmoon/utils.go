@@ -1,6 +1,9 @@
 package coldmoon
 
-import "sync"
+import (
+	"cmp"
+	"sync"
+)
 
 var initConstantsOnce sync.Once
 
@@ -35,6 +38,16 @@ func NewBuiltinConstructor(realm *Realm, name string, length JSInt, behavior Beh
 	})
 }
 
+func clamp[T cmp.Ordered](value, minVal, maxVal T) T {
+	if value < minVal {
+		return minVal
+	}
+	if value > maxVal {
+		return maxVal
+	}
+	return value
+}
+
 func IsUndefinedOrNil(v Value) bool {
 	return v == nil || v == UndefinedValue
 }
@@ -54,6 +67,10 @@ func BindPrototypeAndConstructor(proto ObjectType, constructor ObjectType) {
 			Configurable: false,
 		})
 	proto.defineBuiltinProperty(CMString("constructor"), constructor.ToValue().ToBuiltinPropertyDescriptor())
+}
+
+func init() {
+	InitializeConstants()
 }
 
 // InitializeConstants initializes static constants

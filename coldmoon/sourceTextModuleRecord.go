@@ -3,10 +3,8 @@ package coldmoon
 import (
 	"math"
 	"reflect"
+	"slices"
 	"sort"
-
-	"github.com/Seeingu/coldmoon/pkg"
-	"github.com/samber/lo"
 )
 
 type ExportEntry struct {
@@ -110,7 +108,7 @@ type SourceTextModule struct {
 	// [[PendingAsyncDependencies]]
 	PendingAsyncDependencies int
 	// [[AsyncParentModules]]
-	AsyncParentModules pkg.Stack[ModuleRecord]
+	AsyncParentModules stack[ModuleRecord]
 }
 
 func (s *SourceTextModule) ToReferrer() ImportedModuleReferrer {
@@ -126,7 +124,7 @@ func (s *SourceTextModule) Link() (err Value) {
 	module := s
 	Assert(module.Status == ModuleStatusUnlinked || module.Status == ModuleStatusLinked ||
 		module.Status == ModuleStatusEvaluated || module.Status == ModuleStatusEvaluatingAsync)
-	var stack pkg.Stack[ModuleRecord]
+	var stack stack[ModuleRecord]
 	_, err = s.InnerModuleLinking(&stack, 0)
 	if err != nil {
 		for _, item := range stack.Data() {
@@ -143,7 +141,7 @@ func (s *SourceTextModule) Link() (err Value) {
 }
 
 // 16.2.1.5.2.1
-func (s *SourceTextModule) InnerModuleLinking(stack *pkg.Stack[ModuleRecord], i int) (index int, err Value) {
+func (s *SourceTextModule) InnerModuleLinking(stack *stack[ModuleRecord], i int) (index int, err Value) {
 	index = i
 	module := s
 	if !module.isCyclic() {
@@ -189,9 +187,13 @@ func (s *SourceTextModule) InnerModuleLinking(stack *pkg.Stack[ModuleRecord], i 
 	if initializeResult.IsAbrupt() {
 		return index, initializeResult.Error()
 	}
-	Assert(lo.CountBy(stack.Data(), func(record ModuleRecord) bool {
-		return record == ModuleRecord(module)
-	}) == 1)
+	stackCount := 0
+	for _, record := range stack.Data() {
+		if record == ModuleRecord(module) {
+			stackCount++
+		}
+	}
+	Assert(stackCount == 1)
 	Assert(module.DFSAncestorIndex <= module.DFSIndex)
 	if module.DFSAncestorIndex == module.DFSIndex {
 		for {
@@ -244,7 +246,7 @@ func (s *SourceTextModule) Evaluate() *PromiseObject {
 		defer hostScope.Leave()
 	}
 
-	var stack pkg.Stack[ModuleRecord]
+	var stack stack[ModuleRecord]
 	capability := NewPromiseCapability(agent, realm.Intrinsics.Promise.ToValue())
 	module.TopLevelCapability = capability
 	_, err := module.InnerModuleEvaluation(&stack, 0)
@@ -273,7 +275,7 @@ func (s *SourceTextModule) Evaluate() *PromiseObject {
 }
 
 // 16.2.1.5.3.1
-func (s *SourceTextModule) InnerModuleEvaluation(stack *pkg.Stack[ModuleRecord], index int) (r int, err Value) {
+func (s *SourceTextModule) InnerModuleEvaluation(stack *stack[ModuleRecord], index int) (r int, err Value) {
 	module := s
 
 	if !module.isCyclic() {
@@ -318,7 +320,7 @@ func (s *SourceTextModule) InnerModuleEvaluation(stack *pkg.Stack[ModuleRecord],
 			requiredModule.Status == ModuleStatusEvaluatingAsync ||
 			requiredModule.Status == ModuleStatusEvaluating)
 		if requiredModule.Status == ModuleStatusEvaluating {
-			Assert(lo.Contains(stack.Data(), ModuleRecord(requiredModule)))
+			Assert(slices.Contains(stack.Data(), ModuleRecord(requiredModule)))
 			m.DFSAncestorIndex = int(math.Min(
 				float64(m.DFSAncestorIndex),
 				float64(requiredModule.DFSAncestorIndex),
@@ -1272,7 +1274,7 @@ func (s *SourceTextModule) InnerModuleLoading(state *GraphLoadingState) {
 	module := s
 	Assert(state.IsLoading)
 	if module.isCyclic() && module.Status == ModuleStatusNew &&
-		!lo.Contains(state.Visited, ModuleRecord(module)) {
+		!slices.Contains(state.Visited, ModuleRecord(module)) {
 		state.Visited = append(state.Visited, module)
 		requestedModulesCount := len(module.RequestedModules)
 		state.PendingModulesCount += requestedModulesCount
@@ -1306,8 +1308,6 @@ func (s *SourceTextModule) InnerModuleLoading(state *GraphLoadingState) {
 		))
 	}
 }
-
-// MARK: - Internal
 
 func (s *SourceTextModule) _moduleRecord() {}
 

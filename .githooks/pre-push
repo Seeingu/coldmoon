@@ -43,6 +43,7 @@ run_step() {
   "$@"
 }
 
+run_step "make fmt-check" make fmt-check
 run_step "make vet" make vet
 run_step "make race" make race
 run_step "make cli-smoke" make cli-smoke

@@ -1,7 +1,5 @@
 package coldmoon
 
-import "github.com/Seeingu/coldmoon/pkg"
-
 type ReflectObject struct {
 	*Object
 }
@@ -106,7 +104,10 @@ func NewReflectObject(realm *Realm) ObjectType {
 		var co CompletionValue
 		target := argumentAt(arguments, 0)
 		propertyKey := argumentAt(arguments, 1)
-		receiver := pkg.SliceSafeGet(arguments, 2)
+		var receiver Value
+		if len(arguments) > 2 {
+			receiver = argumentAt(arguments, 2)
+		}
 
 		if !target.IsObject() {
 			return agent.ThrowTypeError("Reflect.get called on non-object")
@@ -227,7 +228,10 @@ func NewReflectObject(realm *Realm) ObjectType {
 		target := argumentAt(arguments, 0)
 		propertyKey := argumentAt(arguments, 1)
 		value := argumentAt(arguments, 2)
-		receiver := pkg.SliceSafeGet(arguments, 3)
+		var receiver Value
+		if len(arguments) > 3 {
+			receiver = argumentAt(arguments, 3)
+		}
 
 		if !target.IsObject() {
 			return agent.ThrowTypeError("Reflect.set called on non-object")
